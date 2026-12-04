@@ -64,6 +64,15 @@
       <button class="zoom-badge" id="zoomBadge" aria-label="Exit 1:1 view">100%</button>
     </div>
 
+    <button class="view-toggle" id="viewToggle" aria-label="Full view">
+      <svg class="i-max" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></svg>
+      <svg class="i-min" viewBox="0 0 24 24"><path d="M20 10h-6V4M4 14h6v6M14 10l6.5-6.5M10 14l-6.5 6.5"/></svg>
+    </button>
+
+    <aside class="tex-rail" id="texRail" aria-label="Textures">
+      <button class="rail-more" id="railMore" aria-label="More ideas"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg></button>
+      <div class="rail-list" id="railList"></div>
+    </aside>
     <div class="hud glass" id="hud">
       <button class="hud-mode" id="hudMode"><span id="hudModeName">Overlay</span><svg viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></svg></button>
       <span class="hud-sep"></span>
@@ -80,7 +89,6 @@
     <div class="sheet-head" id="sheetHead">
       <div class="grabber" aria-hidden="true"></div>
       <h2 id="sheetTitle">Texture</h2>
-      <button class="sheet-done" id="sheetDone" aria-label="Close panel">Done</button>
     </div>
     <div class="segmented tabs" id="tabs" role="tablist">
       <span class="seg-thumb"></span>
@@ -94,7 +102,8 @@
       <!-- TEXTURE -->
       <section class="pane on" data-pane="texture">
         <div id="sugTexWrap" hidden>
-          <div class="section-head"><h3><img class="h-mark" src="icons/icon.svg" alt="">Suggested for this photo</h3></div>
+          <div class="section-head"><h3><img class="h-mark" src="icons/icon.svg" alt="">Suggested for this photo</h3><button class="link" id="sugMore">More ideas</button></div>
+          <p class="sug-desc" id="sugDesc"></p>
           <div class="sug-cards" id="sugTex"></div>
         </div>
         <div class="section-head"><h3>Your textures</h3><label class="link" id="btnImportTex" for="fileTexture" role="button">Import</label></div>

@@ -2,6 +2,7 @@ import { BlendRenderer } from './renderer.js';
 import { MODE_GROUPS, MODES, modeByKey } from './modes.js';
 import { PRESETS, LIBRARY, loadLibrary, getPreset, getThumb, getPaperStock } from './textures.js';
 import { stats, suggest } from './analyze.js';
+import { photoProfile, textureProfile, scoreTexture, recommend, describePhoto, notePicked } from './recommend.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -46,6 +47,20 @@ const LOOKS = [
 ];
 S.distress = { ...DISTRESS_OFF };
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// iOS home-screen apps that draw under the status bar can report a viewport shorter than the screen by the
+// status-bar height while pinning the page to the top, which pushes the tab bar up and leaves a dead strip
+// below it. Size the app to the real screen in that case.
+function fitStandalone() {
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const root = document.documentElement.style;
+  if (!(isIOS && standalone)) { root.removeProperty('--app-h'); return; }
+  const portrait = matchMedia('(orientation: portrait)').matches;
+  const h = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  if (h > innerHeight + 1 && h - innerHeight < 80) root.setProperty('--app-h', h + 'px'); else root.removeProperty('--app-h');
+}
+fitStandalone();
+addEventListener('resize', fitStandalone);
+addEventListener('orientationchange', () => setTimeout(fitStandalone, 300));
 const isMobile = matchMedia('(pointer: coarse)').matches;
 function distressParams(d = S.distress) {
   const pp = PAPERS[d.paper] || PAPERS.ivory;
@@ -167,6 +182,7 @@ function setPhoto(src, w, h, name) {
   const small = downscale(src, w, h, isMobile ? 768 : 1024);
   TR.setBase(small, w, h);
   S.base = { src, w, h, pw: prev.width, name };
+  S.recs = null; buildRail();
   const s64 = downscale(src, w, h, 64);
   const d64 = s64.getContext('2d').getImageData(0, 0, s64.width, s64.height).data;
   S.base.stats = stats(d64);
@@ -182,80 +198,120 @@ function setPhoto(src, w, h, name) {
 }
 
 // ---------------- texture suggestions (for this photo) ----------------
-function texturePrior(key, st) {
-  const lowKey = st.mean < 0.36, highKey = st.mean > 0.64, mono = st.sat < 0.08, flat = st.std < 0.16, contrasty = st.std > 0.27, warm = st.warmth > 0.06;
-  const p = { grain: .4, dust: .18, leak: .1, 'foxed-paper': .22, stucco: .2, 'tabby-wall': .12, stone: .12, brick: .04,
-              'combed-crimson': .02, 'wave-crimson': .02, 'spanish-gold': .05, 'turkish-stone': .04, 'gilt-vein': .06 };
-  if (mono) { p.grain += .2; p.dust += .2; p['foxed-paper'] += .1; p.leak -= .25; }
-  if (flat) { p.grain += .12; p.stucco += .12; p['foxed-paper'] += .08; }
-  if (contrasty) { p['tabby-wall'] += .14; p.stone += .08; p.dust += .05; }
-  if (lowKey) { p.dust += .22; p.leak += .12; p['foxed-paper'] -= .12; }
-  if (highKey) { p['foxed-paper'] += .18; p.stucco += .1; p['tabby-wall'] += .06; p.leak -= .2; }
-  if (warm && !mono) { p.leak += .22; p['foxed-paper'] += .06; p['spanish-gold'] += .05; }
-  return p[key] ?? 0;
-}
+// Measuring and scoring live in recommend.js; here each library texture is rendered over the photo once to find
+// its best blend, then the engine picks a varied set. "More ideas" reshuffles without re-rendering.
 const WHY = {
-  grain: 'Fine silver-halide grain — suits almost any photo',
-  dust: 'Scanned-film dust reads best over darker tones',
-  leak: 'Warm edge burn that sits with your photo’s colours',
-  'foxed-paper': 'Real aged paper — fibre and foxing, no tint when neutralized',
-  stucco: 'Even mineral texture that adds tooth to flat areas',
+  grain: 'Fine silver-halide grain that suits almost any photo',
+  dust: 'Scanned-film dust, best over darker tones',
+  leak: 'Warm edge burn from a real light leak',
+  'foxed-paper': 'Real aged paper, with fibre and foxing',
+  stucco: 'Even mineral texture that adds tooth',
   'tabby-wall': 'Shell-lime wall with strong, organic breakup',
-  stone: 'Coursed masonry — weight and relief for strong images',
-  brick: 'Common-bond brick for graphic, architectural grit',
-  'combed-crimson': 'Combed marbling — rhythmic pattern for artwork',
-  'wave-crimson': 'Wave marbling — flowing vertical movement',
-  'spanish-gold': 'Spanish marbling — soft, cloudy breakup',
-  'turkish-stone': 'Stone marbling — cellular, painterly texture',
-  'gilt-vein': 'Veined marbling — fine linear detail',
+  stone: 'Coursed masonry with weight and relief',
+  brick: 'Common-bond brick for graphic grit',
+  'combed-crimson': 'Combed marbling with a rhythmic pattern',
+  'wave-crimson': 'Wave marbling with flowing movement',
+  'spanish-gold': 'Spanish marbling, soft and cloudy',
+  'turkish-stone': 'Stone marbling, cellular and painterly',
+  'gilt-vein': 'Veined marbling with fine linear detail',
 };
-let texSugToken = 0, trLock = false;
-async function suggestTextures() {
+let texSugToken = 0, trLock = false, sugShuffle = 0;
+async function suggestTextures(reshuffle = false) {
   if (!S.base) return;
   const token = ++texSugToken;
+  if (reshuffle === true) sugShuffle++; else { sugShuffle = 0; S.base.cands = null; }
   trLock = true;
   try { await rankTextures(token); } finally { if (token === texSugToken) trLock = false; }
 }
+const pixelsOf = (src, w, h, max) => { const c = downscale(src, w, h, max); return [c.getContext('2d').getImageData(0, 0, c.width, c.height).data, c.width, c.height]; };
+const texProfiles = new Map();
+function texProfileFor(key, t) {
+  if (!texProfiles.has(key)) texProfiles.set(key, textureProfile(...pixelsOf(t.src, t.w, t.h, 128), key));
+  return texProfiles.get(key);
+}
 async function rankTextures(token) {
   const wrap = $('#sugTexWrap'), host = $('#sugTex');
-  const W = 96, H = Math.max(8, Math.round(96 * S.base.h / S.base.w));
-  const scored = [];
-  for (const p of PRESETS) {
-    await new Promise(r => setTimeout(r, 0));          // stay responsive
+  const base = S.base;
+  if (!base.profile) base.profile = photoProfile(...pixelsOf(base.src, base.w, base.h, 192));
+  const P = base.profile;
+  if (!base.cands) {
+    const W = 96, H = Math.max(8, Math.round(96 * base.h / base.w));
+    const cands = [];
+    for (const p of PRESETS) {
+      await new Promise(r => setTimeout(r, 0));          // stay responsive
+      if (token !== texSugToken) return;
+      let t; try { t = await getThumb(p.key); } catch { continue; }
+      if (token !== texSugToken) return;
+      const { levels, stats: tst } = texCache(p.key, t);
+      TR.setTexture(t.w === (t.src.naturalWidth || t.src.width) ? downscale(t.src, t.w, t.h, 384) : t.src, t.w, t.h, levels);
+      const over = { fill: p.fill, scale: p.scale, offsetX: 0, offsetY: 0, rotation: 0, contrast: 0, brightness: 0, invert: false, flip: false, distress: null, view: null };
+      TR.render(params({ ...over, compare: true }), W, H);
+      const basePx = TR.readPixels(W, H), results = {};
+      for (const m of MODES) { TR.render(params({ ...over, mode: m.id, opacity: 1, compare: false }), W, H); results[m.key] = compareCached(basePx, TR.readPixels(W, H)); }
+      const best = suggest({ base: base.stats, tex: tst, results, neutral: S.neutral }).top[0];
+      // card preview: the photo with this texture at its best blend
+      const PW = 240, PH = 300, sw = Math.round(PH * base.w / base.h);
+      TR.render(params({ ...over, mode: modeByKey(best.key).id, opacity: best.opacity, compare: false }), sw, PH);
+      const cv = document.createElement('canvas'); cv.width = PW; cv.height = PH;
+      cv.getContext('2d').drawImage(thumbCanvas, (PW - sw) / 2, 0);
+      const T = texProfileFor(p.key, t);
+      const { score, reasons } = scoreTexture(P, T, best);
+      cands.push({ key: p.key, p, group: p.group, T, best, cv, score, reasons });
+    }
+    if (S.tex) TR.setTexture(downscale(S.tex.src, S.tex.w, S.tex.h, 512), S.tex.w, S.tex.h, S.tex.levels); else TR.clearTexture();
     if (token !== texSugToken) return;
-    let t; try { t = await getThumb(p.key); } catch { continue; }
-    if (token !== texSugToken) return;
-    const { levels, stats: tst } = texCache(p.key, t);
-    TR.setTexture(t.w === (t.src.naturalWidth || t.src.width) ? downscale(t.src, t.w, t.h, 384) : t.src, t.w, t.h, levels);
-    const over = { fill: p.fill, scale: p.scale, offsetX: 0, offsetY: 0, rotation: 0, contrast: 0, brightness: 0, invert: false, flip: false, distress: null, view: null };
-    TR.render(params({ ...over, compare: true }), W, H);
-    const basePx = TR.readPixels(W, H), results = {};
-    for (const m of MODES) { TR.render(params({ ...over, mode: m.id, opacity: 1, compare: false }), W, H); results[m.key] = compareCached(basePx, TR.readPixels(W, H)); }
-    const sg = suggest({ base: S.base.stats, tex: tst, results, neutral: S.neutral });
-    const best = sg.top[0];
-    // card preview
-    const PW = 240, PH = 300;
-    TR.render(params({ ...over, mode: modeByKey(best.key).id, opacity: best.opacity, compare: false }), Math.round(PH * S.base.w / S.base.h), PH);
-    const cv = document.createElement('canvas'); cv.width = PW; cv.height = PH;
-    const cx = cv.getContext('2d'), sw = Math.round(PH * S.base.w / S.base.h);
-    cx.drawImage(thumbCanvas, (PW - sw) / 2, 0);
-    scored.push({ p, best, score: best.score * 0.5 + texturePrior(p.key, S.base.stats), cv });
+    base.cands = cands;
   }
-  // restore the active texture on the thumbnail renderer
-  if (S.tex) TR.setTexture(downscale(S.tex.src, S.tex.w, S.tex.h, 512), S.tex.w, S.tex.h, S.tex.levels); else TR.clearTexture();
-  if (token !== texSugToken) return;
-  scored.sort((a, b) => b.score - a.score);
+  const picks = recommend(P, base.cands, { k: 5, shuffle: sugShuffle });
+  S.recs = picks;
   host.innerHTML = '';
-  scored.slice(0, 4).forEach((s, i) => {
+  picks.forEach((s, i) => {
     const b = document.createElement('button');
-    b.className = 'sug-card'; b.dataset.key = s.p.key; b.style.animationDelay = `${i * 60}ms`;
+    b.className = 'sug-card'; b.dataset.key = s.key; b.style.animationDelay = `${i * 60}ms`;
     b.innerHTML = `<div class="sc-img"><span class="sc-badge"><span>${s.best.label}</span><em>${Math.round(s.best.opacity * 100)}%</em></span></div>
-      <span class="sc-name">${s.p.label}</span><span class="sc-why">${WHY[s.p.key] || ''}</span>`;
+      <span class="sc-name">${s.p.label}</span><span class="sc-why">${whyFor(s)}</span>`;
     b.querySelector('.sc-img').prepend(s.cv);
     b.onclick = () => selectPreset(s.p);
     host.appendChild(b);
   });
+  host.scrollLeft = 0;
+  $('#sugDesc').textContent = describePhoto(P);
   wrap.hidden = false;
+  buildRail();
+  markActiveTexture();
+}
+const whyFor = s => s.reasons[0] || WHY[s.key] || '';
+
+// ---------------- texture rail (phones) ----------------
+function railThumb(key) {
+  const src = document.querySelector(`#texGrid [data-key="${key}"] .tex-thumb, #myGrid [data-key="${key}"] .tex-thumb`);
+  const img = src?.querySelector('img'), cv = src?.querySelector('canvas');
+  if (img) return `<img src="${img.src}" alt="" draggable="false">`;
+  if (cv) return `<img src="${cv.toDataURL('image/jpeg', 0.8)}" alt="" draggable="false">`;
+  return '';
+}
+function buildRail() {
+  const list = $('#railList'); if (!list) return;
+  const recs = S.recs || [], recKeys = new Set(recs.map(r => r.key));
+  const item = (key, label, onPick, rec) => {
+    const b = document.createElement('button');
+    b.className = 'rail-item' + (rec ? ' rec' : ''); b.dataset.key = key;
+    b.innerHTML = `<span class="rt-thumb">${railThumb(key)}</span><span class="rt-label">${label}</span>`;
+    b.onclick = () => { onPick(); if (rec) toast(`<b>${label}</b> · ${whyFor(rec)}`); };
+    return b;
+  };
+  list.innerHTML = '';
+  if (recs.length) list.insertAdjacentHTML('beforeend', '<span class="rail-title">For you</span>');
+  recs.forEach(r => list.appendChild(item(r.key, r.p.label, () => selectPreset(r.p), r)));
+  if (recs.length) list.insertAdjacentHTML('beforeend', '<span class="rail-rule"></span>');
+  PRESETS.filter(p => !recKeys.has(p.key)).forEach(p => list.appendChild(item(p.key, p.label, () => selectPreset(p))));
+  const mine = [...document.querySelectorAll('#myGrid .tex:not(.tex-add)')];
+  if (mine.length) list.insertAdjacentHTML('beforeend', '<span class="rail-rule"></span>');
+  mine.forEach(t => list.appendChild(item(t.dataset.key, t.querySelector('.tex-label').textContent, () => t.click())));
+  list.insertAdjacentHTML('beforeend', `<label class="rail-item rail-add" for="fileTexture" role="button"><span class="rt-thumb">${PLUS}</span><span class="rt-label">Import</span></label>
+    <button class="rail-item rail-none" id="railNone"><span class="rt-thumb">${XICO}</span><span class="rt-label">None</span></button>`);
+  $('#railNone').onclick = clearTexture;
+  list.scrollTop = 0;
   markActiveTexture();
 }
 const texStatCache = new Map();
@@ -265,7 +321,7 @@ function texCache(key, t) {
 }
 function markActiveTexture() {
   const k = S.tex?.key;
-  $$('.tex, .sug-card').forEach(t => t.classList.toggle('on', !!k && t.dataset.key === k));
+  $$('.tex, .sug-card, .rail-item').forEach(t => t.classList.toggle('on', !!k && t.dataset.key === k));
 }
 
 // ---------------- texture ----------------
@@ -295,6 +351,7 @@ function clearTexture() {
 let selectToken = 0;
 async function selectPreset(p) {
   const tok = ++selectToken;
+  notePicked(p.key);
   document.querySelector(`.tex[data-key="${p.key}"]`)?.classList.add('loading');
   const { src, w, h } = await getPreset(p.key);
   document.querySelector(`.tex[data-key="${p.key}"]`)?.classList.remove('loading');
@@ -431,6 +488,7 @@ function buildPresetGrid() {
     if (crop) cx.drawImage(t.src, (t.w - crop) / 2, (t.h - crop) / 2, crop, crop, 0, 0, 256, 256);
     else { const k = Math.max(256 / t.w, 256 / t.h); cx.drawImage(t.src, (256 - t.w * k) / 2, (256 - t.h * k) / 2, t.w * k, t.h * k); }
     host.querySelector(`[data-key="${p.key}"] .tex-thumb`).appendChild(c);
+    const rt = document.querySelector(`#railList [data-key="${p.key}"] .rt-thumb`); if (rt && !rt.firstChild) rt.innerHTML = railThumb(p.key);
     (window.requestIdleCallback || setTimeout)(next);
   };
   setTimeout(next, 120);
@@ -527,7 +585,7 @@ async function importTextures(files) {
       myTextures.get(rec.id).decoded = { src, w, h };
     } catch (e) { console.warn(e); toast('Couldn’t read ' + f.name); }
   }
-  if (last) { last.click(); switchTab('texture'); }
+  if (last) { buildRail(); last.click(); switchTab('texture'); }
 }
 async function loadMyTextures() {
   const grid = $('#myGrid');
@@ -578,12 +636,23 @@ function layoutSeg(seg) {
 }
 
 const TAB_TITLES = { texture: 'Texture', blend: 'Blend', distress: 'Print', adjust: 'Adjust' };
-function setSheet(open) { app.classList.toggle('sheet-collapsed', !open); requestAnimationFrame(requestRender); }
+// phones: the Texture tab is a rail of textures on the right edge of the photo (thumb reach); the other tabs are a bottom sheet
+const phone = () => matchMedia('(max-width: 820px)').matches;
+const railMode = () => phone() && app.dataset.tab === 'texture';
+const toolsOpen = () => !app.classList.contains('full');
+function setSheet(open) {
+  if (railMode()) { app.classList.add('sheet-collapsed'); app.classList.toggle('rail-open', open); }
+  else { app.classList.toggle('sheet-collapsed', !open); app.classList.remove('rail-open'); }
+  app.classList.toggle('full', !open);
+  $('#viewToggle').setAttribute('aria-label', open ? 'Full view' : 'Show tools');
+  requestAnimationFrame(requestRender);
+}
 function switchTab(name) {
   $('#sheetTitle').textContent = TAB_TITLES[name];
   segSelect($('#tabs'), name);
   $$('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-  app.classList.remove('sheet-collapsed');
+  app.dataset.tab = name;
+  setSheet(true);
   if (name === 'distress') drawLookThumbs();
   $$('.pane').forEach(p => p.classList.toggle('on', p.dataset.pane === name));
   if (name === 'blend') drawModeThumbs();
@@ -601,11 +670,12 @@ function bind() {
   $('#filePhoto').onchange = e => { const f = e.target.files[0]; if (f) loadPhoto(f); e.target.value = ''; };
   $('#fileTexture').onchange = e => { importTextures([...e.target.files]); e.target.value = ''; };
   $('#btnNoTexture').onclick = clearTexture;
+  $('#railMore').onclick = $('#sugMore').onclick = () => suggestTextures(true);
 
   $$('#tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   $$('#tabbar button').forEach(b => b.onclick = () => {
     if (!S.base) { toast('Choose a photo first'); return; }
-    if (b.classList.contains('on') && !app.classList.contains('sheet-collapsed')) { setSheet(false); return; }
+    if (b.classList.contains('on') && toolsOpen()) { setSheet(false); return; }
     switchTab(b.dataset.tab);
   });
   bindSheetDrag();
@@ -761,7 +831,7 @@ function bindStageGestures() {
     if (!down || e.pointerType === 'mouse') return;
     const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 && performance.now() - down.t < 350;
     down = null;
-    if (still && !app.classList.contains('sheet-collapsed') && matchMedia('(max-width: 820px)').matches)
+    if (still && toolsOpen() && phone())
       tapTimer = setTimeout(() => { if (!S.zoom) setSheet(false); }, 320);   // waits out a double-tap
   });
   const end = e => {
@@ -857,10 +927,11 @@ function bindSheetDrag() {
   head.addEventListener('pointerup', e => {
     if (y0 == null) return;
     const dy = e.clientY - y0; y0 = null;
-    if (Math.abs(dy) < 6) setSheet(app.classList.contains('sheet-collapsed'));
+    if (Math.abs(dy) < 6) setSheet(!toolsOpen());
     else setSheet(dy < 0);
   });
-  $('#sheetDone').onclick = () => setSheet(false);
+  $('#viewToggle').onclick = () => setSheet(!toolsOpen());
+  addEventListener('resize', () => { if (app.dataset.tab) setSheet(toolsOpen()); });
 }
 
 // ---------------- export ----------------
