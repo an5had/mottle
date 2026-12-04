@@ -24,10 +24,10 @@
 <div class="app" id="app" data-state="empty">
 
   <header class="topbar glass">
-    <div class="brand">
+    <button class="brand" id="brandBtn" aria-label="About Mottle">
       <img class="brand-mark" src="icons/icon.svg" alt="" width="24" height="24">
       <span class="brand-name">Mottle</span>
-    </div>
+    </button>
     <div class="topbar-actions">
       <button class="btn ghost icon-only" id="btnCompare" title="Hold to compare (Space)" aria-label="Hold to compare">
         <svg viewBox="0 0 24 24"><path d="M12 3v18"/><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12 5h6a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-6z" class="fill"/></svg>
@@ -58,7 +58,7 @@
           <label class="btn primary large" id="btnChoose" for="filePhoto" role="button">Choose Photo</label>
           <button class="btn ghost large" id="btnDemo" hidden>Use This Sample</button>
         </div>
-        <span class="hint">JPEG, PNG or WebP · your photo never leaves this device</span>
+        <span class="hint">JPEG, PNG or WebP · stays on this device, never uploaded</span>
       </div>
     </div>
 
@@ -272,11 +272,62 @@
       <input type="range" id="quality" min="60" max="100" value="92"></div>
     <p class="caption" id="exportInfo">Full resolution</p>
     <button class="btn primary wide" id="btnDoExport">Save Image</button>
+    <p class="caption export-hint" id="exportHint" hidden></p>
   </div>
 
   <div class="toast glass" id="toast"></div>
   <input type="file" id="filePhoto" class="vh" accept="image/*" tabindex="-1">
   <input type="file" id="fileTexture" class="vh" accept="image/*" multiple tabindex="-1">
+</div>
+
+<div class="ob" id="onboard" role="dialog" aria-modal="true" aria-label="Welcome to Mottle">
+  <div class="ob-card">
+    <section class="ob-slide on">
+      <div class="ob-art"><img src="icons/icon.svg" alt="" width="72" height="72"></div>
+      <h2>Hi. This is Mottle.</h2>
+      <p>It gives your photographs a surface: real film grain, old paper, halftone ink and just the right amount of decay.</p>
+      <p class="ob-aside">Like a vintage print, minus the musty smell and the aunt who keeps it in a drawer.</p>
+    </section>
+    <section class="ob-slide">
+      <div class="ob-art ob-history" aria-hidden="true"><span>2015</span><span>2018</span><span>2021</span><span class="now">now</span></div>
+      <h2>A short, tragic history of web apps</h2>
+      <ul class="ob-timeline">
+        <li><b>2015</b> “Progressive Web Apps are the future!” Conference stages applaud.</li>
+        <li><b>2018</b> Everyone agrees. Nobody installs one.</li>
+        <li><b>2021</b> The future quietly moves into a storage unit.</li>
+        <li><b>Now</b> We dug one out of the dumps, dusted it off and gave it texture. Very on brand for an app about decay.</li>
+      </ul>
+    </section>
+    <section class="ob-slide">
+      <div class="ob-art"><div class="ob-phone"><img src="icons/icon.svg" alt=""></div></div>
+      <h2>Put it on your Home Screen</h2>
+      <p>It opens full screen, works offline and never asks you to update 400 MB of “performance improvements”.</p>
+      <div id="obHow"></div>
+      <button class="btn primary wide" id="obInstall" hidden>Install Mottle</button>
+    </section>
+    <div class="ob-dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+    <button class="btn primary wide ob-next" id="obNext">Tell me more</button>
+    <button class="ob-skip" id="obSkip">Skip the charm</button>
+  </div>
+</div>
+
+<div class="ob about" id="about" role="dialog" aria-modal="true" aria-label="About Mottle">
+  <div class="ob-card">
+    <button class="about-close" id="aboutClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="ob-art"><img src="icons/icon.svg" alt="" width="64" height="64"></div>
+    <h2>Mottle</h2>
+    <p class="about-sub">Texture &amp; print for photographs</p>
+    <p>Made by <b>Anshad</b>, who looked at a perfectly clean digital photo and thought, “this needs dust”.</p>
+    <a class="about-ig" href="https://instagram.com/an5had" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1" class="fill"/></svg>
+      <span>@an5had</span></a>
+    <p class="about-fine"><b>Your photos stay yours.</b> Everything happens on your device: nothing is uploaded, there are no accounts and no tracking, and your photos aren’t saved anywhere by Mottle. The only thing kept is any texture you import, stored in this browser on this device so it’s there next time. Delete it with the × on its tile.</p>
+    <p class="about-fine">Library textures are public-domain scans from the Library of Congress, Wikimedia Commons and the Internet Archive.</p>
+    <div class="about-actions">
+      <button class="btn ghost small" id="aboutIntro">Replay the intro</button>
+      <button class="btn ghost small" id="aboutInstall">How to install</button>
+    </div>
+  </div>
 </div>
 <script type="module" src="js/app.js"></script>
 </body>

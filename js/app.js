@@ -2,6 +2,7 @@ import { BlendRenderer } from './renderer.js';
 import { MODE_GROUPS, MODES, modeByKey } from './modes.js';
 import { PRESETS, LIBRARY, loadLibrary, getPreset, getThumb, getPaperStock } from './textures.js';
 import { stats, suggest } from './analyze.js';
+import { initWelcome } from './welcome.js';
 import { photoProfile, textureProfile, scoreTexture, recommend, describePhoto, notePicked } from './recommend.js';
 
 const $ = s => document.querySelector(s);
@@ -757,33 +758,47 @@ function bind() {
 
   // export
   const pop = $('#exportPop'), bd = $('#exportBackdrop');
-  const closePop = () => { pop.classList.remove('on'); bd.classList.remove('on'); };
+  const closePop = () => { pop.classList.remove('on'); bd.classList.remove('on'); resetExport(); };
   $('#btnExport').onclick = () => {
     if (!S.base) return;
     const { k } = exportScale();
     $('#exportInfo').textContent = `${Math.round(S.base.w * k)} × ${Math.round(S.base.h * k)} px · full resolution`;
     pop.classList.add('on'); bd.classList.add('on'); layoutSeg($('#fmtSeg'));
+    if (shareMode) prepare();
   };
   bd.onclick = () => { closePop(); resetExport?.(); };
   addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
   const doBtn = $('#btnDoExport');
-  let ready = null;
-  const resetExport = () => { ready = null; doBtn.textContent = 'Save Image'; doBtn.classList.remove('ready'); };
-  $('#fmtSeg').addEventListener('click', resetExport); $('#quality').addEventListener('input', resetExport);
+  // Phones open the share sheet only straight after a tap, so the file is rendered as soon as the Export panel
+  // opens (and again when format or quality change). By the time you tap, it is ready: one tap, then Save Image.
+  let ready = null, prepTok = 0, prepTimer = 0;
+  const shareMode = isMobile && !!navigator.canShare?.({ files: [new File([''], 'x.jpg', { type: 'image/jpeg' })] });
+  $('#exportHint').hidden = !shareMode;
+  $('#exportHint').textContent = isIOS ? 'Opens the share sheet. Tap “Save Image” there to add it to Photos.' : 'Opens the share sheet, where you can save or send it.';
+  const resetExport = () => { prepTok++; ready = null; doBtn.disabled = false; doBtn.textContent = 'Save Image'; doBtn.classList.remove('ready'); };
+  async function prepare() {
+    const tok = ++prepTok; ready = null;
+    doBtn.disabled = true; doBtn.classList.remove('ready'); doBtn.textContent = 'Preparing…';
+    try {
+      const f = await exportImage();
+      if (tok !== prepTok) return;
+      if (f instanceof File) { ready = f; doBtn.textContent = isIOS ? 'Save to Photos' : 'Save or Share'; doBtn.classList.add('ready'); }
+    } catch (e) { console.warn(e); if (tok === prepTok) { toast('Export failed. Try a smaller size.'); doBtn.textContent = 'Try Again'; } }
+    finally { if (tok === prepTok) doBtn.disabled = false; }
+  }
+  const settingsChanged = () => { if (!shareMode) return resetExport(); clearTimeout(prepTimer); prepTimer = setTimeout(prepare, 350); };
+  $('#fmtSeg').addEventListener('click', settingsChanged); $('#quality').addEventListener('input', settingsChanged);
   doBtn.onclick = async () => {
-    if (ready) {                                   // fresh tap: open the system share sheet with the finished file
-      const f = ready;
-      try { await navigator.share({ files: [f] }); closePop(); resetExport(); }
+    if (ready) {
+      try { await navigator.share({ files: [ready] }); closePop(); resetExport(); }
       catch (e) { if (e?.name !== 'AbortError') toast('Couldn’t open sharing. Try again.'); }
       return;
     }
+    if (shareMode) { prepare(); return; }
     doBtn.disabled = true; doBtn.textContent = 'Preparing…';
-    try {
-      const f = await exportImage();
-      if (f instanceof File) { ready = f; doBtn.textContent = isIOS ? 'Save to Photos…' : 'Save or Share…'; doBtn.classList.add('ready'); }
-      else { closePop(); resetExport(); }
-    } catch (e) { console.warn(e); toast('Export failed. Try a smaller size.'); resetExport(); }
-    finally { doBtn.disabled = false; }
+    try { await exportImage(); closePop(); }
+    catch (e) { console.warn(e); toast('Export failed. Try a smaller size.'); }
+    finally { resetExport(); }
   };
 
 
@@ -999,8 +1014,7 @@ async function exportImage() {
     }
   }
   const file = new File([blob], name, { type });
-  // phones: iOS/Android only open the share sheet straight after a tap, and rendering a large export uses that
-  // moment up. So the file is prepared first and the next tap ("Save to Photos…") opens the share sheet.
+  // phones: returned to the Export panel, which shares it on the next tap
   if (isMobile && navigator.canShare?.({ files: [file] })) return file;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; a.click();
@@ -1081,6 +1095,7 @@ buildModeGrid();
 buildSources();
 loadMyTextures();
 bind();
+initWelcome();
 syncControls();
 renderSuggestion(null);
 requestAnimationFrame(() => $$('.segmented').forEach(layoutSeg));
