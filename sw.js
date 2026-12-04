@@ -1,11 +1,11 @@
 // Offline-first cache for the app shell.
-const CACHE = 'mottle-v3';
+const CACHE = 'mottle-v4';
 const ASSETS = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/renderer.js', 'js/modes.js', 'js/textures.js', 'js/analyze.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
   'textures/library.json', 'textures/paper-stock.webp', 'textures/stucco.webp',
   'textures/thumbs/brick.webp', 'textures/thumbs/combed-crimson.webp', 'textures/thumbs/foxed-paper.webp', 'textures/thumbs/gilt-vein.webp', 'textures/thumbs/spanish-gold.webp', 'textures/thumbs/stone.webp', 'textures/thumbs/stucco.webp', 'textures/thumbs/tabby-wall.webp', 'textures/thumbs/turkish-stone.webp', 'textures/thumbs/wave-crimson.webp'];
 // full-size textures and the sample photo are cached the first time they are used
-self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))); self.skipWaiting(); });
+self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
@@ -21,7 +21,8 @@ self.addEventListener('fetch', e => {
       const r = await fetch(e.request); if (r.ok) c.put(e.request, r.clone()); return r;
     }
     // app code: network-first so updates land immediately, cache when offline
-    try { const r = await fetch(e.request); if (r.ok) c.put(e.request, r.clone()); return r; }
+    // no-cache: always revalidate with the server, so the browser's HTTP cache can't serve stale code
+    try { const r = await fetch(e.request, { cache: 'no-cache' }); if (r.ok) c.put(e.request, r.clone()); return r; }
     catch { return (await c.match(e.request, { ignoreSearch: true })) || Response.error(); }
   }));
 });
