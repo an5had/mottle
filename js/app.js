@@ -3,6 +3,7 @@ import { MODE_GROUPS, MODES, modeByKey } from './modes.js';
 import { PRESETS, LIBRARY, loadLibrary, getPreset, getThumb, getPaperStock } from './textures.js';
 import { stats, suggest } from './analyze.js';
 import { initWelcome } from './welcome.js';
+import { initShare } from './share.js';
 import { photoProfile, textureProfile, scoreTexture, recommend, describePhoto, notePicked } from './recommend.js';
 
 const $ = s => document.querySelector(s);
@@ -1096,6 +1097,7 @@ buildSources();
 loadMyTextures();
 bind();
 initWelcome();
+initShare();
 syncControls();
 renderSuggestion(null);
 requestAnimationFrame(() => $$('.segmented').forEach(layoutSeg));
