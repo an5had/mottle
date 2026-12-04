@@ -165,7 +165,7 @@ float screenMask(vec2 bp, float ang, float cell, float tone, float aa){
   float w = 3.14159 * aa / cell + 0.02;
   float m = smoothstep(t - w, t + w, s);
   // dots smaller than a few screen pixels: show their average tone instead of moire
-  return mix(cov, m, smoothstep(2.0, 4.5, cell / max(uPxScale, 1e-3)));
+  return mix(cov, m, smoothstep(1.6, 3.2, cell / max(uPxScale, 1e-3)));
 }
 float inkOf(vec3 c){ return clamp(1.0 - lum(c), 0.0, 1.0); }
 

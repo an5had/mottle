@@ -38,29 +38,15 @@ const DISTRESS_OFF = { amount: 1, htOn: false, htStyle: 'dots', htSize: 0.006, h
 const LOOKS = [
   { key: 'off',         label: 'Original',       d: {} },
   { key: 'archive',     label: 'Archival Print', d: { paperAmt: .7, mottle: .25, wear: .12, wearScale: .5, edge: .18, paper: 'ivory' } },
-  { key: 'offset',      label: 'Offset Litho',   d: { htOn: true, htStyle: 'cmyk', htSize: .0035, htAngle: 15, gain: .12, rough: .15, paperAmt: .5, mottle: .15, misreg: .08, paper: 'white' } },
-  { key: 'newsprint',   label: 'Newsprint',      d: { htOn: true, htStyle: 'dots', htSize: .005, htAngle: 45, gain: .3, rough: .45, paperAmt: .5, mottle: .3, wear: .12, grit: .3, paper: 'newsprint' } },
+  { key: 'offset',      label: 'Offset Litho',   d: { htOn: true, htStyle: 'cmyk', htSize: .0065, htAngle: 15, gain: .12, rough: .15, paperAmt: .5, mottle: .15, misreg: .08, paper: 'white' } },
+  { key: 'newsprint',   label: 'Newsprint',      d: { htOn: true, htStyle: 'dots', htSize: .009, htAngle: 45, gain: .3, rough: .45, paperAmt: .5, mottle: .3, wear: .12, grit: .3, paper: 'newsprint' } },
   { key: 'letterpress', label: 'Letterpress',    d: { paperAmt: .55, mottle: .55, wear: .3, wearScale: .65, grit: .2, paper: 'ivory' } },
-  { key: 'screen',      label: 'Screen Print',   d: { htOn: true, htStyle: 'cmyk', htSize: .009, htAngle: 22, gain: .2, rough: .5, paperAmt: .6, mottle: .35, misreg: .35, paper: 'ivory' } },
-  { key: 'engraving',   label: 'Line Engraving', d: { htOn: true, htStyle: 'lines', htSize: .0045, htAngle: 30, gain: .1, rough: .2, paperAmt: .7, paper: 'ivory' } },
+  { key: 'screen',      label: 'Screen Print',   d: { htOn: true, htStyle: 'cmyk', htSize: .012, htAngle: 22, gain: .2, rough: .5, paperAmt: .6, mottle: .35, misreg: .35, paper: 'ivory' } },
+  { key: 'engraving',   label: 'Line Engraving', d: { htOn: true, htStyle: 'lines', htSize: .0075, htAngle: 30, gain: .1, rough: .2, paperAmt: .7, paper: 'ivory' } },
   { key: 'weathered',   label: 'Weathered',      d: { paperAmt: .6, mottle: .3, wear: .55, wearScale: .45, edge: .45, grit: .35, paper: 'ivory' } },
 ];
 S.distress = { ...DISTRESS_OFF };
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-// iOS home-screen apps that draw under the status bar can report a viewport shorter than the screen by the
-// status-bar height while pinning the page to the top, which pushes the tab bar up and leaves a dead strip
-// below it. Size the app to the real screen in that case.
-function fitStandalone() {
-  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  const root = document.documentElement.style;
-  if (!(isIOS && standalone)) { root.removeProperty('--app-h'); return; }
-  const portrait = matchMedia('(orientation: portrait)').matches;
-  const h = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-  if (h > innerHeight + 1 && h - innerHeight < 80) root.setProperty('--app-h', h + 'px'); else root.removeProperty('--app-h');
-}
-fitStandalone();
-addEventListener('resize', fitStandalone);
-addEventListener('orientationchange', () => setTimeout(fitStandalone, 300));
 const isMobile = matchMedia('(pointer: coarse)').matches;
 function distressParams(d = S.distress) {
   const pp = PAPERS[d.paper] || PAPERS.ivory;

@@ -37,7 +37,7 @@ svg .fill { fill: currentColor; stroke: none; opacity: .9; }
 .glass { background: var(--surface); backdrop-filter: saturate(180%) blur(28px); -webkit-backdrop-filter: saturate(180%) blur(28px); }
 
 /* ---------- layout ---------- */
-.app { position: fixed; top: 0; left: 0; right: 0; height: var(--app-h, 100%); display: grid; grid-template-columns: 1fr var(--inspector-w); grid-template-rows: calc(var(--top-h) + var(--safe-t)) 1fr; }
+.app { position: fixed; inset: 0; display: grid; grid-template-columns: 1fr var(--inspector-w); grid-template-rows: calc(var(--top-h) + var(--safe-t)) 1fr; }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: 0 14px 0 18px;
   border-bottom: 1px solid var(--hair); z-index: 5; padding-top: var(--safe-t);
   padding-left: calc(18px + var(--safe-l)); padding-right: calc(14px + var(--safe-r)); }
