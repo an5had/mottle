@@ -468,7 +468,7 @@ function buildSources() {
 const DB = (() => {
   let p;
   const open = () => p ||= new Promise((res, rej) => {
-    const r = indexedDB.open('patina', 1);
+    const r = indexedDB.open('mottle', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('textures', { keyPath: 'id' });
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
@@ -852,13 +852,13 @@ async function exportImage() {
   const type = S.format === 'png' ? 'image/png' : 'image/jpeg';
   const blob = await new Promise(r => c.toBlob(r, type, S.quality));
   ER.gl.getExtension('WEBGL_lose_context')?.loseContext();
-  const name = `${S.base.name}-patina.${S.format === 'png' ? 'png' : 'jpg'}`;
+  const name = `${S.base.name}-mottle.${S.format === 'png' ? 'png' : 'jpg'}`;
   // hosted inside a Claude artifact: the sandboxed frame saves through the downloads capability
   if (window.claude?.use) {
     const dl = await window.claude.use('downloads').catch(() => null);
     if (dl) {
       try { await dl.save({ filename: name, data: blob }); toast(`Saved <b>${name}</b>`); }
-      catch (e) { if (e?.code !== 'declined') toast('Couldn't save here. Open the app in a browser to export.'); }
+      catch (e) { if (e?.code !== 'declined') toast('Couldn’t save here. Open the app in a browser to export.'); }
       return;
     }
   }
