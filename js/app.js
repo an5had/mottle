@@ -888,9 +888,39 @@ function bind() {
     control.value = value;
     control.dispatchEvent(new Event('input'));
   };
-  $('#hudOpacity').addEventListener('input', e => changeLevel(+e.target.value));
-  $('#hudOpacity').addEventListener('change', () => {
+  const ruler = $('#hudOpacity');
+  ruler.addEventListener('input', e => changeLevel(+e.target.value));
+  ruler.addEventListener('change', () => {
     if (['scale', 'rotation', 'contrast', 'brightness'].includes(hudActiveControl)) refreshAnalysis();
+  });
+
+  // Bind touch to the visible scale so a tap and a drag work across the full ruler.
+  let touchPointer = null;
+  const moveRuler = e => {
+    const track = ruler.parentElement.getBoundingClientRect();
+    const position = Math.min(1, Math.max(0, (e.clientX - track.left) / track.width));
+    const value = Math.round(Number(ruler.min) + (ruler.max - ruler.min) * position);
+    if (ruler.valueAsNumber === value) return;
+    ruler.value = value;
+    ruler.dispatchEvent(new Event('input'));
+  };
+  ruler.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch' || touchPointer !== null) return;
+    e.preventDefault();
+    touchPointer = e.pointerId;
+    ruler.setPointerCapture(e.pointerId);
+    moveRuler(e);
+  });
+  ruler.addEventListener('pointermove', e => {
+    if (e.pointerId === touchPointer) moveRuler(e);
+  });
+  ruler.addEventListener('pointerup', e => {
+    if (e.pointerId === touchPointer) moveRuler(e);
+  });
+  ruler.addEventListener('lostpointercapture', e => {
+    if (e.pointerId !== touchPointer) return;
+    touchPointer = null;
+    ruler.dispatchEvent(new Event('change'));
   });
 
   const editor = $('#hudEditor');
