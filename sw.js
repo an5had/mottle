@@ -1,5 +1,5 @@
 // Offline-first cache for the app shell.
-const CACHE = 'mottle-v2';
+const CACHE = 'mottle-v3';
 const ASSETS = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/renderer.js', 'js/modes.js', 'js/textures.js', 'js/analyze.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
   'textures/library.json', 'textures/paper-stock.webp', 'textures/stucco.webp',

@@ -600,6 +600,7 @@ function bind() {
 
   $$('#tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   $$('#tabbar button').forEach(b => b.onclick = () => {
+    if (!S.base) { toast('Choose a photo first'); return; }
     if (b.classList.contains('on')) { app.classList.toggle('sheet-collapsed'); return; }
     switchTab(b.dataset.tab);
   });
