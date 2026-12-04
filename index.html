@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Patina — Texture Blend</title>
+<meta name="description" content="Blend textures into your photos with smart blend-mode suggestions.">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Patina">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app" id="app" data-state="empty">
+
+  <header class="topbar glass">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">Patina</span>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn ghost icon-only" id="btnCompare" title="Hold to compare (Space)" aria-label="Hold to compare">
+        <svg viewBox="0 0 24 24"><path d="M12 3v18"/><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12 5h6a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-6z" class="fill"/></svg>
+      </button>
+      <button class="btn ghost" id="btnPhoto">
+        <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 15-5-5-9 9"/></svg>
+        <span>Photo</span>
+      </button>
+      <button class="btn primary" id="btnExport">
+        <svg viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 13v4a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3v-4"/></svg>
+        <span>Export</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="empty" id="empty">
+      <div class="empty-card">
+        <div class="empty-glyph" aria-hidden="true"><span></span><span></span><span></span></div>
+        <h1>Add texture to your photo</h1>
+        <p>Drop an image here, or choose one to begin. Patina reads your photo and suggests the blend mode that fits.</p>
+        <button class="btn primary large" id="btnChoose">Choose Photo</button>
+        <button class="btn ghost" id="btnDemo" hidden>Try a sample photo</button>
+        <span class="hint">JPEG, PNG, WebP · stays on your device · double-tap to view 1:1</span>
+      </div>
+    </div>
+
+    <div class="canvas-wrap" id="canvasWrap">
+      <canvas id="view"></canvas>
+      <div class="compare-badge" id="compareBadge">Original</div>
+      <button class="zoom-badge" id="zoomBadge" aria-label="Exit 1:1 view">100%</button>
+    </div>
+
+    <div class="hud glass" id="hud">
+      <button class="hud-mode" id="hudMode"><span id="hudModeName">Overlay</span><svg viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></svg></button>
+      <span class="hud-sep"></span>
+      <div class="hud-slider">
+        <input type="range" id="hudOpacity" min="0" max="100" value="70" aria-label="Opacity">
+      </div>
+      <output class="hud-val" id="hudOpacityVal">70%</output>
+    </div>
+
+    <div class="drop-veil" id="dropVeil"><div>Drop to add <b id="dropWhat">photo</b></div></div>
+  </main>
+
+  <aside class="inspector glass" id="inspector">
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="segmented tabs" id="tabs" role="tablist">
+      <span class="seg-thumb"></span>
+      <button role="tab" data-tab="texture" class="on">Texture</button>
+      <button role="tab" data-tab="blend">Blend</button>
+      <button role="tab" data-tab="distress">Print</button>
+      <button role="tab" data-tab="adjust">Adjust</button>
+    </div>
+
+    <div class="panes">
+      <!-- TEXTURE -->
+      <section class="pane on" data-pane="texture">
+        <div id="sugTexWrap" hidden>
+          <div class="section-head"><h3><span class="spark">✦</span> Suggested for this photo</h3></div>
+          <div class="sug-cards" id="sugTex"></div>
+        </div>
+        <div class="section-head"><h3>My Textures</h3><button class="link" id="btnImportTex">Import</button></div>
+        <div class="tex-grid" id="myGrid"></div>
+
+        <div class="section-head"><h3>Library</h3><button class="link" id="btnNoTexture">None</button></div>
+        <div class="tex-grid" id="texGrid"></div>
+
+        <div class="section-head"><h3>Fill</h3><span class="pill-badge" id="seamBadge" hidden>Seamless</span></div>
+        <div class="segmented" id="fillSeg">
+          <span class="seg-thumb"></span>
+          <button data-v="cover">Fit</button>
+          <button data-v="pattern">Pattern</button>
+          <button data-v="mirror">Mirror</button>
+        </div>
+        <p class="caption" id="fillCaption">Repeats the texture as a seamless pattern.</p>
+
+        <div class="control" id="scaleCtl">
+          <div class="control-head"><label>Scale</label><output id="scaleVal">1.00×</output></div>
+          <div class="stepper-row">
+            <button class="step" data-step="-1" aria-label="Smaller"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+            <input type="range" id="scale" min="0" max="1000" value="500" aria-label="Texture scale">
+            <button class="step" data-step="1" aria-label="Larger"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+          </div>
+          <p class="caption">Scroll or pinch on the photo to scale · drag to move.</p>
+        </div>
+
+        <div class="section-head"><h3>Find Textures</h3></div>
+        <div class="sources" id="sources"></div>
+        <p class="caption">Download from a source, then drop the files here — they’re saved to My Textures on this device. Check each source’s licence before you use or share its textures.</p>
+
+        <details class="credits-wrap">
+          <summary>Library credits &amp; licences</summary>
+          <div class="credits" id="credits"></div>
+          <p class="caption">Every texture in the library is public domain. Scans were cropped, and surfaces had lighting flattened; colour scans are unaltered.</p>
+        </details>
+      </section>
+
+      <!-- BLEND -->
+      <section class="pane" data-pane="blend">
+        <div class="suggest" id="suggest">
+          <div class="suggest-eyebrow"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Suggested for this photo</div>
+          <div class="suggest-main">
+            <div>
+              <div class="suggest-mode" id="sugMode">—</div>
+              <div class="suggest-meta" id="sugMeta"></div>
+            </div>
+            <button class="btn primary small" id="sugApply">Apply</button>
+          </div>
+          <p class="suggest-reason" id="sugReason">Add a texture to get a suggestion.</p>
+          <div class="suggest-tags" id="sugTags"></div>
+          <div class="suggest-alts" id="sugAlts"></div>
+        </div>
+
+        <label class="row-toggle">
+          <div>
+            <div class="row-title">Neutralize texture</div>
+            <div class="row-sub">No colour tint or exposure shift</div>
+          </div>
+          <input type="checkbox" class="switch" id="neutral" checked>
+        </label>
+
+        <div id="modeGroups"></div>
+      </section>
+
+      <!-- PRINT -->
+      <section class="pane" data-pane="distress">
+        <div class="section-head"><h3>Print Looks</h3></div>
+        <div class="looks" id="looks"></div>
+        <div class="collapsible" id="lookAmount"><div class="collapsible-inner">
+            <div class="control"><div class="control-head"><label for="d_amount">Strength</label><output id="d_amountVal"></output></div>
+              <input type="range" id="d_amount" min="0" max="100" value="100"></div>
+        </div></div>
+
+        <div class="card">
+          <label class="row-toggle flat">
+            <div><div class="row-title">Halftone Screen</div><div class="row-sub">AM dots, line screen or 4-colour process</div></div>
+            <input type="checkbox" class="switch" id="htOn">
+          </label>
+          <div class="collapsible" id="htBody"><div class="collapsible-inner">
+            <div class="segmented" id="htStyleSeg">
+              <span class="seg-thumb"></span>
+              <button data-v="dots">Dots</button>
+              <button data-v="lines">Lines</button>
+              <button data-v="cmyk">CMYK</button>
+            </div>
+            <div class="control"><div class="control-head"><label for="d_htSize">Ruling</label><output id="d_htSizeVal"></output></div>
+              <input type="range" id="d_htSize" min="0" max="1000" value="500"></div>
+            <div class="control"><div class="control-head"><label for="d_htAngle">Screen Angle</label><output id="d_htAngleVal"></output></div>
+              <input type="range" id="d_htAngle" min="0" max="90" value="45"></div>
+            <div class="control"><div class="control-head"><label for="d_gain">Dot Gain</label><output id="d_gainVal"></output></div>
+              <input type="range" id="d_gain" min="0" max="100" value="15"></div>
+            <div class="control"><div class="control-head"><label for="d_rough">Edge Roughness</label><output id="d_roughVal"></output></div>
+              <input type="range" id="d_rough" min="0" max="100" value="25"></div>
+            <p class="caption">Double-tap the photo to inspect the screen at 100%.</p>
+          </div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Paper &amp; Ink</div>
+            <div class="control"><div class="control-head"><label for="d_paperAmt">Paper Texture</label><output id="d_paperAmtVal"></output></div>
+              <input type="range" id="d_paperAmt" min="0" max="100" value="0"></div>
+            <div class="control"><div class="control-head"><label for="d_mottle">Ink Mottle</label><output id="d_mottleVal"></output></div>
+              <input type="range" id="d_mottle" min="0" max="100" value="0"></div>
+          <div class="swatches" id="papers"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Wear</div>
+            <div class="control"><div class="control-head"><label for="d_wear">Ink Loss</label><output id="d_wearVal"></output></div>
+              <input type="range" id="d_wear" min="0" max="100" value="0"></div>
+            <div class="control"><div class="control-head"><label for="d_wearScale">Wear Scale</label><output id="d_wearScaleVal"></output></div>
+              <input type="range" id="d_wearScale" min="0" max="100" value="40"></div>
+            <div class="control"><div class="control-head"><label for="d_edge">Edge Wear</label><output id="d_edgeVal"></output></div>
+              <input type="range" id="d_edge" min="0" max="100" value="0"></div>
+            <div class="control"><div class="control-head"><label for="d_grit">Grit</label><output id="d_gritVal"></output></div>
+              <input type="range" id="d_grit" min="0" max="100" value="0"></div>
+            <div class="control"><div class="control-head"><label for="d_misreg">Misregistration</label><output id="d_misregVal"></output></div>
+              <input type="range" id="d_misreg" min="0" max="100" value="0"></div>
+        </div>
+        <p class="caption">Paper is a real aged-paper scan; ink loss and grit are driven by a scanned stucco surface.</p>
+      </section>
+
+      <!-- ADJUST -->
+      <section class="pane" data-pane="adjust">
+        <div class="control"><div class="control-head"><label>Opacity</label><output id="opacityVal">70%</output></div>
+          <input type="range" id="opacity" min="0" max="100" value="70"></div>
+        <div class="control"><div class="control-head"><label>Rotation</label><output id="rotationVal">0°</output></div>
+          <input type="range" id="rotation" min="-180" max="180" value="0" class="centered"></div>
+        <div class="control"><div class="control-head"><label>Texture Contrast</label><output id="contrastVal">0</output></div>
+          <input type="range" id="contrast" min="-100" max="100" value="0" class="centered"></div>
+        <div class="control"><div class="control-head"><label>Texture Brightness</label><output id="brightnessVal">0</output></div>
+          <input type="range" id="brightness" min="-100" max="100" value="0" class="centered"></div>
+
+        <div class="toggle-row">
+          <button class="chip-toggle" id="tInvert"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" class="fill"/></svg>Invert</button>
+          <button class="chip-toggle" id="tFlip"><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 7 4 12l4 5z"/><path d="m16 7 4 5-4 5z" class="fill"/></svg>Flip</button>
+          <button class="chip-toggle" id="tCenter"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>Recenter</button>
+        </div>
+        <button class="btn ghost wide" id="btnReset">Reset Adjustments</button>
+      </section>
+    </div>
+  </aside>
+
+  <nav class="tabbar glass" id="tabbar" aria-label="Tools">
+    <button data-tab="texture" class="on"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M4 14l4-3 4 3 4-4 4 3"/></svg><span>Texture</span></button>
+    <button data-tab="blend"><svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/></svg><span>Blend</span></button>
+    <button data-tab="distress"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="1.6" class="fill"/><circle cx="12" cy="6" r="1.2" class="fill"/><circle cx="18" cy="6" r=".8" class="fill"/><circle cx="6" cy="12" r="1.2" class="fill"/><circle cx="12" cy="12" r=".8" class="fill"/><circle cx="18" cy="12" r=".5" class="fill"/><circle cx="6" cy="18" r=".8" class="fill"/><circle cx="12" cy="18" r=".5" class="fill"/></svg><span>Print</span></button>
+    <button data-tab="adjust"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Adjust</span></button>
+  </nav>
+
+  <div class="sheet-backdrop" id="exportBackdrop"></div>
+  <div class="popover glass" id="exportPop" role="dialog" aria-label="Export">
+    <h3>Export</h3>
+    <div class="segmented" id="fmtSeg">
+      <span class="seg-thumb"></span>
+      <button data-v="jpeg" class="on">JPEG</button>
+      <button data-v="png">PNG</button>
+    </div>
+    <div class="control" id="qualityCtl"><div class="control-head"><label>Quality</label><output id="qualityVal">92</output></div>
+      <input type="range" id="quality" min="60" max="100" value="92"></div>
+    <p class="caption" id="exportInfo">Full resolution</p>
+    <button class="btn primary wide" id="btnDoExport">Save Image</button>
+  </div>
+
+  <div class="toast glass" id="toast"></div>
+  <input type="file" id="filePhoto" accept="image/*" hidden>
+  <input type="file" id="fileTexture" accept="image/*" multiple hidden>
+</div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

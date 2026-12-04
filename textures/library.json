@@ -1,0 +1,172 @@
+{
+ "textures": [
+  {
+   "key": "foxed-paper",
+   "label": "Foxed Paper",
+   "group": "Paper",
+   "fill": "pattern",
+   "file": "textures/foxed-paper.webp",
+   "thumb": "textures/thumbs/foxed-paper.webp",
+   "size": [
+    967,
+    967
+   ],
+   "source": "Foxing Detail.jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Foxing_Detail.jpg",
+   "license": "Public domain",
+   "credit": "Own work"
+  },
+  {
+   "key": "combed-crimson",
+   "label": "Combed Crimson",
+   "group": "Marbled",
+   "fill": "mirror",
+   "file": "textures/combed-crimson.webp",
+   "thumb": "textures/thumbs/combed-crimson.webp",
+   "size": [
+    1852,
+    1782
+   ],
+   "source": "Marbled paper - The bag of diamonds (IA bagofdiamonds00fenn) (page 3 crop).jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Marbled_paper_-_The_bag_of_diamonds_(IA_bagofdiamonds00fenn)_(page_3_crop).jpg",
+   "license": "Public domain",
+   "credit": "Internet Archive identifier: bagofdiamonds00fenn https://archive.org/download/bagofdiamonds00fenn/bagofdiamonds00fenn.pdf"
+  },
+  {
+   "key": "wave-crimson",
+   "label": "Wave Crimson",
+   "group": "Marbled",
+   "fill": "mirror",
+   "file": "textures/wave-crimson.webp",
+   "thumb": "textures/thumbs/wave-crimson.webp",
+   "size": [
+    1347,
+    2048
+   ],
+   "source": "Marbled paper, from- Horrors of Armenia - the story of an eye-witness (IA horrorsofarmenia00howa) (page 5 crop).jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Marbled_paper,_from-_Horrors_of_Armenia_-_the_story_of_an_eye-witness_(IA_horrorsofarmenia00howa)_(page_5_crop).jpg",
+   "license": "Public domain",
+   "credit": "Internet Archive identifier: horrorsofarmenia00howa https://archive.org/download/horrorsofarmenia00howa/horrorsofarmenia00howa.pdf"
+  },
+  {
+   "key": "spanish-gold",
+   "label": "Spanish Gold",
+   "group": "Marbled",
+   "fill": "mirror",
+   "file": "textures/spanish-gold.webp",
+   "thumb": "textures/thumbs/spanish-gold.webp",
+   "size": [
+    1413,
+    2048
+   ],
+   "source": "Marbled paper, from- Martin County in the world war, 1917-1919 .. (IA martincountyinwo00nels) (page 3 crop).jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:Marbled_paper,_from-_Martin_County_in_the_world_war,_1917-1919_.._(IA_martincountyinwo00nels)_(page_3_crop).jpg",
+   "license": "Public domain",
+   "credit": "Internet Archive identifier: martincountyinwo00nels https://archive.org/download/martincountyinwo00nels/martincountyinwo00nels.pdf"
+  },
+  {
+   "key": "turkish-stone",
+   "label": "Turkish Stone",
+   "group": "Marbled",
+   "fill": "mirror",
+   "file": "textures/turkish-stone.webp",
+   "thumb": "textures/thumbs/turkish-stone.webp",
+   "size": [
+    1218,
+    2048
+   ],
+   "source": "The ancient history of the Egyptians, Carthaginians, Assyrians, Babylonians, Medes and Persians, Macedonians, and Grecians (1819) (14589641989).jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:The_ancient_history_of_the_Egyptians,_Carthaginians,_Assyrians,_Babylonians,_Medes_and_Persians,_Macedonians,_and_Grecians_(1819)_(14589641989).jpg",
+   "license": "No restrictions",
+   "credit": "https://www.flickr.com/photos/internetarchivebookimages/14589641989/  Source book page: https://archive.org/stream/ancienthistoryof07roll/ancienthistoryof07roll#page/n465/mode/1up"
+  },
+  {
+   "key": "gilt-vein",
+   "label": "Gilt Vein",
+   "group": "Marbled",
+   "fill": "mirror",
+   "file": "textures/gilt-vein.webp",
+   "thumb": "textures/thumbs/gilt-vein.webp",
+   "size": [
+    1963,
+    2048
+   ],
+   "source": "The principles and practice of obstetrics (1864) (14780841354).jpg",
+   "page": "https://commons.wikimedia.org/wiki/File:The_principles_and_practice_of_obstetrics_(1864)_(14780841354).jpg",
+   "license": "No restrictions",
+   "credit": "https://www.flickr.com/photos/internetarchivebookimages/14780841354/  Source book page: https://archive.org/stream/67240830R.nlm.nih.gov/67240830R#page/n628/mode/1up"
+  },
+  {
+   "key": "tabby-wall",
+   "label": "Tabby Wall",
+   "group": "Surfaces",
+   "fill": "mirror",
+   "file": "textures/tabby-wall.webp",
+   "thumb": "textures/thumbs/tabby-wall.webp",
+   "size": [
+    1303,
+    2048
+   ],
+   "source": "Detail of brick infill in west wall - Kingsley Plantation, Barn, 11676 Palmetto Avenue, Jacksonville, Duval County, FL HABS FL-478-D-14.tif",
+   "page": "https://commons.wikimedia.org/wiki/File:Detail_of_brick_infill_in_west_wall_-_Kingsley_Plantation,_Barn,_11676_Palmetto_Avenue,_Jacksonville,_Duval_County,_FL_HABS_FL-478-D-14.tif",
+   "license": "Public domain",
+   "credit": "https://www.loc.gov/pictures/item/fl0604.photos.207931p"
+  },
+  {
+   "key": "brick",
+   "label": "Common Bond Brick",
+   "group": "Surfaces",
+   "fill": "cover",
+   "file": "textures/brick.webp",
+   "thumb": "textures/thumbs/brick.webp",
+   "size": [
+    1079,
+    2048
+   ],
+   "source": "NORTH WALL OF BACKBUILDING AND DETAIL OF BRICKWORK. NOTE GLAZED (BLACK) HEADER COURSES LAID GENERALLY ONE IN SIX COURSES (COMMON BOND), ALTHOUGH SLIGHT VARIATION IS VISIBLE; HABS PA,51-PHILA,622-6.tif",
+   "page": "https://commons.wikimedia.org/wiki/File:NORTH_WALL_OF_BACKBUILDING_AND_DETAIL_OF_BRICKWORK._NOTE_GLAZED_(BLACK)_HEADER_COURSES_LAID_GENERALLY_ONE_IN_SIX_COURSES_(COMMON_BOND),_ALTHOUGH_SLIGHT_VARIATION_IS_VISIBLE;_HABS_PA,51-PHILA,622-6.tif",
+   "license": "Public domain",
+   "credit": "https://www.loc.gov/pictures/item/pa1018.photos.139730p"
+  },
+  {
+   "key": "stucco",
+   "label": "Rough Stucco",
+   "group": "Surfaces",
+   "fill": "pattern",
+   "file": "textures/stucco.webp",
+   "thumb": "textures/thumbs/stucco.webp",
+   "size": [
+    955,
+    955
+   ],
+   "source": "DETAIL SHOWING STUCCO OVER WOOD LATHE - Rockfish Service Station, Virginia Route 865, Waynesboro, Waynesboro, VA HABS VA,8-WANBO.V,2-5.tif",
+   "page": "https://commons.wikimedia.org/wiki/File:DETAIL_SHOWING_STUCCO_OVER_WOOD_LATHE_-_Rockfish_Service_Station,_Virginia_Route_865,_Waynesboro,_Waynesboro,_VA_HABS_VA,8-WANBO.V,2-5.tif",
+   "license": "Public domain",
+   "credit": "https://www.loc.gov/pictures/item/va0263.photos.165232p"
+  },
+  {
+   "key": "stone",
+   "label": "Coursed Stone",
+   "group": "Surfaces",
+   "fill": "mirror",
+   "file": "textures/stone.webp",
+   "thumb": "textures/thumbs/stone.webp",
+   "size": [
+    1536,
+    1032
+   ],
+   "source": "DETAIL, WEST ABUTMENT, FROM NORTHEAST, SHOWING SQUARED STONE MASONRY ABUTMENT, WITH STRINGERS AND LATERAL BRACING - Virginia Department of Transportation Bridge No. 6051, HAER VA,20-CLARK.V,1-18.tif",
+   "page": "https://commons.wikimedia.org/wiki/File:DETAIL,_WEST_ABUTMENT,_FROM_NORTHEAST,_SHOWING_SQUARED_STONE_MASONRY_ABUTMENT,_WITH_STRINGERS_AND_LATERAL_BRACING_-_Virginia_Department_of_Transportation_Bridge_No._6051,_HAER_VA,20-CLARK.V,1-18.tif",
+   "license": "Public domain",
+   "credit": "https://www.loc.gov/pictures/item/va1743.photos.368976p"
+  }
+ ],
+ "demo": {
+  "file": "demo/colorado.webp",
+  "title": "Southwest Colorado landscape",
+  "author": "Carol M. Highsmith",
+  "page": "https://commons.wikimedia.org/wiki/File:Southwest_Colorado_landscape_LCCN2011634571.tif",
+  "license": "Public domain",
+  "credit": "Library of Congress, Carol M. Highsmith Archive"
+ }
+}
