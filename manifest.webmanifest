@@ -1,7 +1,7 @@
 {
   "name": "Mottle — Texture & Print",
   "short_name": "Mottle",
-  "description": "Blend textures into photos with smart, image-aware blend-mode suggestions.",
+  "description": "Give your photographs a surface: real paper, film and print textures with image-aware blend suggestions.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

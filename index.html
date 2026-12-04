@@ -19,7 +19,7 @@
 
   <header class="topbar glass">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
+      <img class="brand-mark" src="icons/icon.svg" alt="" width="24" height="24">
       <span class="brand-name">Mottle</span>
     </div>
     <div class="topbar-actions">
@@ -40,12 +40,19 @@
   <main class="stage" id="stage">
     <div class="empty" id="empty">
       <div class="empty-card">
-        <div class="empty-glyph" aria-hidden="true"><span></span><span></span><span></span></div>
-        <h1>Add texture to your photo</h1>
-        <p>Drop an image here, or choose one to begin. Mottle reads your photo and suggests the blend mode that fits.</p>
-        <button class="btn primary large" id="btnChoose">Choose Photo</button>
-        <button class="btn ghost" id="btnDemo" hidden>Try a sample photo</button>
-        <span class="hint">JPEG, PNG, WebP · stays on your device · double-tap to view 1:1</span>
+        <figure class="hero" id="hero" aria-label="Before and after: a photograph printed on aged paper">
+          <canvas id="heroBefore"></canvas>
+          <canvas id="heroAfter"></canvas>
+          <span class="hero-rule" aria-hidden="true"></span>
+          <figcaption><span>Original</span><span>Foxed paper · Archival print</span></figcaption>
+        </figure>
+        <h1>Give your photographs a surface.</h1>
+        <p>Real paper, film and print textures from public archives, blended with the mode Mottle picks for your image.</p>
+        <div class="empty-actions">
+          <button class="btn primary large" id="btnChoose">Choose Photo</button>
+          <button class="btn ghost large" id="btnDemo" hidden>Use This Sample</button>
+        </div>
+        <span class="hint">JPEG, PNG or WebP · your photo never leaves this device</span>
       </div>
     </div>
 
@@ -81,10 +88,10 @@
       <!-- TEXTURE -->
       <section class="pane on" data-pane="texture">
         <div id="sugTexWrap" hidden>
-          <div class="section-head"><h3><span class="spark">✦</span> Suggested for this photo</h3></div>
+          <div class="section-head"><h3><svg class="spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Suggested for this photo</h3></div>
           <div class="sug-cards" id="sugTex"></div>
         </div>
-        <div class="section-head"><h3>My Textures</h3><button class="link" id="btnImportTex">Import</button></div>
+        <div class="section-head"><h3>My textures</h3><button class="link" id="btnImportTex">Import</button></div>
         <div class="tex-grid" id="myGrid"></div>
 
         <div class="section-head"><h3>Library</h3><button class="link" id="btnNoTexture">None</button></div>
@@ -109,7 +116,7 @@
           <p class="caption">Scroll or pinch on the photo to scale · drag to move.</p>
         </div>
 
-        <div class="section-head"><h3>Find Textures</h3></div>
+        <div class="section-head"><h3>Find more textures</h3></div>
         <div class="sources" id="sources"></div>
         <p class="caption">Download from a source, then drop the files here — they’re saved to My Textures on this device. Check each source’s licence before you use or share its textures.</p>
 
@@ -149,7 +156,7 @@
 
       <!-- PRINT -->
       <section class="pane" data-pane="distress">
-        <div class="section-head"><h3>Print Looks</h3></div>
+        <div class="section-head"><h3>Print looks</h3></div>
         <div class="looks" id="looks"></div>
         <div class="collapsible" id="lookAmount"><div class="collapsible-inner">
             <div class="control"><div class="control-head"><label for="d_amount">Strength</label><output id="d_amountVal"></output></div>
@@ -207,14 +214,18 @@
 
       <!-- ADJUST -->
       <section class="pane" data-pane="adjust">
+        <div class="card"><div class="card-title">Layer</div>
         <div class="control"><div class="control-head"><label>Opacity</label><output id="opacityVal">70%</output></div>
           <input type="range" id="opacity" min="0" max="100" value="70"></div>
         <div class="control"><div class="control-head"><label>Rotation</label><output id="rotationVal">0°</output></div>
           <input type="range" id="rotation" min="-180" max="180" value="0" class="centered"></div>
-        <div class="control"><div class="control-head"><label>Texture Contrast</label><output id="contrastVal">0</output></div>
+        </div>
+        <div class="card"><div class="card-title">Texture tone</div>
+        <div class="control"><div class="control-head"><label>Contrast</label><output id="contrastVal">0</output></div>
           <input type="range" id="contrast" min="-100" max="100" value="0" class="centered"></div>
-        <div class="control"><div class="control-head"><label>Texture Brightness</label><output id="brightnessVal">0</output></div>
+        <div class="control"><div class="control-head"><label>Brightness</label><output id="brightnessVal">0</output></div>
           <input type="range" id="brightness" min="-100" max="100" value="0" class="centered"></div>
+        </div>
 
         <div class="toggle-row">
           <button class="chip-toggle" id="tInvert"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" class="fill"/></svg>Invert</button>
@@ -229,7 +240,7 @@
   <nav class="tabbar glass" id="tabbar" aria-label="Tools">
     <button data-tab="texture" class="on"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M4 14l4-3 4 3 4-4 4 3"/></svg><span>Texture</span></button>
     <button data-tab="blend"><svg viewBox="0 0 24 24"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/></svg><span>Blend</span></button>
-    <button data-tab="distress"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="1.6" class="fill"/><circle cx="12" cy="6" r="1.2" class="fill"/><circle cx="18" cy="6" r=".8" class="fill"/><circle cx="6" cy="12" r="1.2" class="fill"/><circle cx="12" cy="12" r=".8" class="fill"/><circle cx="18" cy="12" r=".5" class="fill"/><circle cx="6" cy="18" r=".8" class="fill"/><circle cx="12" cy="18" r=".5" class="fill"/></svg><span>Print</span></button>
+    <button data-tab="distress"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="5.5" r="1.25" class="fill"/><circle cx="12" cy="5.5" r="0.8" class="fill"/><circle cx="18.5" cy="5.5" r="0.45" class="fill"/><circle cx="5.5" cy="12" r="1.8" class="fill"/><circle cx="12" cy="12" r="1.25" class="fill"/><circle cx="18.5" cy="12" r="0.8" class="fill"/><circle cx="5.5" cy="18.5" r="2.3" class="fill"/><circle cx="12" cy="18.5" r="1.8" class="fill"/><circle cx="18.5" cy="18.5" r="1.25" class="fill"/></svg><span>Print</span></button>
     <button data-tab="adjust"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Adjust</span></button>
   </nav>
 

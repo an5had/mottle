@@ -424,6 +424,7 @@ function buildPresetGrid() {
     const crop = p.key === 'grain' ? 256 : p.key === 'dust' ? 520 : 0;
     const c = document.createElement('canvas'); c.width = c.height = 256;
     const cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high';
+    if (p.key === 'dust') { cx.fillStyle = '#3a3a3d'; cx.fillRect(0, 0, 256, 256); cx.globalCompositeOperation = 'screen'; }
     if (crop) cx.drawImage(t.src, (t.w - crop) / 2, (t.h - crop) / 2, crop, crop, 0, 0, 256, 256);
     else { const k = Math.max(256 / t.w, 256 / t.h); cx.drawImage(t.src, (256 - t.w * k) / 2, (256 - t.h * k) / 2, t.w * k, t.h * k); }
     host.querySelector(`[data-key="${p.key}"] .tex-thumb`).appendChild(c);
@@ -904,8 +905,42 @@ async function loadPrintSources() {
     const w = await getPreset('stucco');               // real, isotropic scanned surface drives ink wear and grit
     wearImg = equalize(squareCrop(w.src, w.w, w.h, 1024));
     [R, TR].forEach(r => r.setWearSource(wearImg));
-    requestRender(); drawLookThumbs();
+    requestRender(); drawLookThumbs(); buildHero();
   } catch (e) { console.warn('print sources unavailable', e); }
+}
+
+// Empty-state hero: the sample photo rendered by the real engine, before and after.
+async function buildHero() {
+  const fig = $('#hero'), d = LIBRARY?.demo;
+  if (!fig || !d || S.base) return;
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = d.file; });
+    const tex = await getPreset('foxed-paper');
+    const W = 960, H = 720;                                   // 4:3 centre crop, matches the figure
+    const k = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+    const base = document.createElement('canvas'); base.width = W; base.height = H;
+    base.getContext('2d').drawImage(img, (W - img.naturalWidth * k) / 2, (H - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
+    const glc = document.createElement('canvas'), HR = new BlendRenderer(glc);
+    HR.setBase(base, W, H);
+    HR.setTexture(downscale(tex.src, tex.w, tex.h, 1024), tex.w, tex.h, texLevels(tex.src, tex.w, tex.h).levels);
+    if (stockImg) HR.setPaperStock(stockImg, stockMean);
+    if (wearImg) HR.setWearSource(wearImg);
+    const look = LOOKS.find(l => l.key === 'archive');
+    const p = { mode: modeByKey('multiply').id, opacity: 0.85, scale: 1.6, rotation: 0, contrast: 0, brightness: 0, invert: false, flip: false,
+      fill: 'pattern', offsetX: 0, offsetY: 0, neutral: true, compare: false, view: null, distress: distressParams({ ...DISTRESS_OFF, ...look.d }) };
+    const paint = (id, over) => { HR.render({ ...p, ...over }, W, H); const c = $(id); c.width = W; c.height = H; c.getContext('2d').drawImage(glc, 0, 0); };
+    paint('#heroBefore', { compare: true });
+    paint('#heroAfter', {});
+    HR.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    fig.classList.add('ready', 'intro');
+    fig.addEventListener('animationend', () => fig.classList.remove('intro'), { once: true });
+    const move = e => { const r = fig.getBoundingClientRect(); fig.classList.remove('intro');
+      fig.style.setProperty('--x', `${Math.min(96, Math.max(4, (e.clientX - r.left) / r.width * 100))}%`); };
+    fig.addEventListener('pointerdown', e => { move(e); fig.setPointerCapture(e.pointerId); fig.onpointermove = move; });
+    fig.addEventListener('pointerup', () => { fig.onpointermove = null; });
+    fig.addEventListener('pointercancel', () => { fig.onpointermove = null; });
+    if (matchMedia('(hover: hover)').matches) fig.addEventListener('mousemove', e => { if (!fig.onpointermove) move(e); });
+  } catch (e) { console.warn('hero unavailable', e); fig.hidden = true; }
 }
 buildModeGrid();
 buildSources();
