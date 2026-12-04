@@ -56,6 +56,8 @@ const view = $('#view');
 const R = new BlendRenderer(view);
 const thumbCanvas = document.createElement('canvas');
 const TR = new BlendRenderer(thumbCanvas);
+R.onRestore = () => requestRender();
+TR.onRestore = () => { drawModeThumbs?.(); };
 
 const params = (over = {}) => ({
   mode: modeByKey(S.mode).id, opacity: S.opacity, scale: (S.tex?.defScale || 1) * S.scaleMul, rotation: S.rotation,
@@ -374,11 +376,12 @@ function renderSuggestion(sug) {
   if (!sug) {
     $('#sugMode').textContent = '—'; $('#sugMeta').textContent = '';
     $('#sugReason').textContent = S.base ? 'Pick a texture to get a suggestion.' : 'Add a photo and a texture to get a suggestion.';
-    $('#sugTags').innerHTML = ''; $('#sugAlts').innerHTML = ''; $('#sugApply').disabled = true; return;
+    $('#sugTags').innerHTML = ''; $('#sugAlts').innerHTML = ''; $('#sugAltsLabel').hidden = true; $('#sugApply').disabled = true; return;
   }
   const t = sug.top[0];
   $('#sugMode').textContent = t.label;
   $('#sugMeta').textContent = `${Math.round(t.opacity * 100)}% opacity`;
+  $('#sugAltsLabel').hidden = sug.top.length < 2;
   $('#sugReason').textContent = t.reason;
   $('#sugTags').innerHTML = [sug.photoTag, sug.texTag].map(x => `<span>${x}</span>`).join('');
   $('#sugAlts').innerHTML = sug.top.slice(1).map(a => `<button data-key="${a.key}" data-op="${a.opacity}">${a.label}<small>${Math.round(a.opacity * 100)}%</small></button>`).join('');
@@ -394,7 +397,7 @@ function updateApplied() {
 }
 
 // ---------------- UI build ----------------
-const STAR = '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>';
+const STAR = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg>';
 const PLUS = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
 const XICO = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 
@@ -574,7 +577,10 @@ function layoutSeg(seg) {
   th.style.transform = `translateX(${on.offsetLeft - 2}px)`;
 }
 
+const TAB_TITLES = { texture: 'Texture', blend: 'Blend', distress: 'Print', adjust: 'Adjust' };
+function setSheet(open) { app.classList.toggle('sheet-collapsed', !open); requestAnimationFrame(requestRender); }
 function switchTab(name) {
+  $('#sheetTitle').textContent = TAB_TITLES[name];
   segSelect($('#tabs'), name);
   $$('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   app.classList.remove('sheet-collapsed');
@@ -590,18 +596,16 @@ function toast(html) {
 }
 
 function bind() {
-  $('#btnChoose').onclick = $('#btnPhoto').onclick = () => $('#filePhoto').click();
   $('#btnDemo').onclick = loadDemo;
   $('#zoomBadge').onclick = () => toggleZoom();
   $('#filePhoto').onchange = e => { const f = e.target.files[0]; if (f) loadPhoto(f); e.target.value = ''; };
   $('#fileTexture').onchange = e => { importTextures([...e.target.files]); e.target.value = ''; };
-  $('#btnImportTex').onclick = () => $('#fileTexture').click();
   $('#btnNoTexture').onclick = clearTexture;
 
   $$('#tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   $$('#tabbar button').forEach(b => b.onclick = () => {
     if (!S.base) { toast('Choose a photo first'); return; }
-    if (b.classList.contains('on')) { app.classList.toggle('sheet-collapsed'); return; }
+    if (b.classList.contains('on') && !app.classList.contains('sheet-collapsed')) { setSheet(false); return; }
     switchTab(b.dataset.tab);
   });
   bindSheetDrag();
@@ -661,9 +665,28 @@ function bind() {
     $('#exportInfo').textContent = `${Math.round(S.base.w * k)} × ${Math.round(S.base.h * k)} px · full resolution`;
     pop.classList.add('on'); bd.classList.add('on'); layoutSeg($('#fmtSeg'));
   };
-  bd.onclick = closePop;
+  bd.onclick = () => { closePop(); resetExport?.(); };
   addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
-  $('#btnDoExport').onclick = async () => { $('#btnDoExport').disabled = true; try { await exportImage(); closePop(); } finally { $('#btnDoExport').disabled = false; } };
+  const doBtn = $('#btnDoExport');
+  let ready = null;
+  const resetExport = () => { ready = null; doBtn.textContent = 'Save Image'; doBtn.classList.remove('ready'); };
+  $('#fmtSeg').addEventListener('click', resetExport); $('#quality').addEventListener('input', resetExport);
+  doBtn.onclick = async () => {
+    if (ready) {                                   // fresh tap: open the system share sheet with the finished file
+      const f = ready;
+      try { await navigator.share({ files: [f] }); closePop(); resetExport(); }
+      catch (e) { if (e?.name !== 'AbortError') toast('Couldn’t open sharing. Try again.'); }
+      return;
+    }
+    doBtn.disabled = true; doBtn.textContent = 'Preparing…';
+    try {
+      const f = await exportImage();
+      if (f instanceof File) { ready = f; doBtn.textContent = isIOS ? 'Save to Photos…' : 'Save or Share…'; doBtn.classList.add('ready'); }
+      else { closePop(); resetExport(); }
+    } catch (e) { console.warn(e); toast('Export failed. Try a smaller size.'); resetExport(); }
+    finally { doBtn.disabled = false; }
+  };
+
 
   // drag & drop
   let depth = 0;
@@ -731,6 +754,15 @@ function bindStageGestures() {
     S.offsetY = start.oy + (now.c.y - start.c.y) / r.height;
     if (now.n > 1 && start.d > 0) S.scaleMul = clampScale(start.s * now.d / start.d);
     syncControls(); requestRender();
+  });
+  let down = null, tapTimer = 0;
+  wrap.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; clearTimeout(tapTimer); }, true);
+  wrap.addEventListener('pointerup', e => {
+    if (!down || e.pointerType === 'mouse') return;
+    const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 && performance.now() - down.t < 350;
+    down = null;
+    if (still && !app.classList.contains('sheet-collapsed') && matchMedia('(max-width: 820px)').matches)
+      tapTimer = setTimeout(() => { if (!S.zoom) setSheet(false); }, 320);   // waits out a double-tap
   });
   const end = e => {
     if (!pts.delete(e.pointerId)) return;
@@ -820,13 +852,15 @@ function drawLookThumbs() {
 function bindSheetDrag() {
   const g = $('.grabber');
   let y0 = null;
-  g.addEventListener('pointerdown', e => { y0 = e.clientY; g.setPointerCapture(e.pointerId); });
-  g.addEventListener('pointerup', e => {
+  const head = $('#sheetHead');
+  head.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; y0 = e.clientY; head.setPointerCapture(e.pointerId); });
+  head.addEventListener('pointerup', e => {
     if (y0 == null) return;
     const dy = e.clientY - y0; y0 = null;
-    if (Math.abs(dy) < 6) app.classList.toggle('sheet-collapsed');
-    else app.classList.toggle('sheet-collapsed', dy > 0);
+    if (Math.abs(dy) < 6) setSheet(app.classList.contains('sheet-collapsed'));
+    else setSheet(dy < 0);
   });
+  $('#sheetDone').onclick = () => setSheet(false);
 }
 
 // ---------------- export ----------------
@@ -865,9 +899,9 @@ async function exportImage() {
     }
   }
   const file = new File([blob], name, { type });
-  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); return; } catch { /* fall through to download */ }
-  }
+  // phones: iOS/Android only open the share sheet straight after a tap, and rendering a large export uses that
+  // moment up. So the file is prepared first and the next tap ("Save to Photos…") opens the share sheet.
+  if (isMobile && navigator.canShare?.({ files: [file] })) return file;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);

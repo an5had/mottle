@@ -16,6 +16,7 @@ uniform float uRot;        // radians
 uniform vec2 uOffset;      // normalized offset
 uniform float uFlip;       // 1 or -1
 uniform float uFill;       // 0 cover, 1 pattern, 2 mirror pattern
+uniform float uHwWrap;     // 1 when the sampler wraps in hardware
 uniform float uInvert;
 uniform float uNeutral;   // 1 = remove colour + re-level per blend group
 uniform vec3 uLevels;     // texture lum: p2, mean, p98
@@ -103,7 +104,8 @@ vec3 composite(vec2 uv){
     float tile = min(uBaseSize.x,uBaseSize.y) * 0.5 * uScale;
     vec2 t = vec2(tile * uTexSize.x / max(uTexSize.x,uTexSize.y), tile * uTexSize.y / max(uTexSize.x,uTexSize.y));
     vec2 q = p / t + 0.5;
-    if(uFill > 1.5){ tuv = 1.0 - abs(mod(q, 2.0) - 1.0); } else { tuv = fract(q); }
+    // with hardware wrap (WebGL2) the GPU repeats/mirrors, so mipmapping has no seams at tile edges
+    if(uHwWrap > 0.5){ tuv = q; } else if(uFill > 1.5){ tuv = 1.0 - abs(mod(q, 2.0) - 1.0); } else { tuv = fract(q); }
   } else {
     // cover the (rotated) frame
     float ca = abs(c), sa = abs(s);
@@ -141,7 +143,7 @@ float vnoise(vec2 x){
   return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
 }
 float fbm(vec2 x){ float v = 0.0, a = 0.5; for(int i=0;i<4;i++){ v += a*vnoise(x); x = x*2.03 + 17.1; a *= 0.5; } return v; }
-float paperVar(vec2 nq){ return lum(texture2D(uPaperTex, fract(nq * 1.15)).rgb) / max(uPaperMean, 0.05); }
+float paperVar(vec2 nq){ return lum(texture2D(uPaperTex, nq * 1.15).rgb) / max(uPaperMean, 0.05); }
 float wearAt(vec2 q){ return lum(texture2D(uWearTex, q).rgb); }
 float wearSoft(vec2 q){ return lum(texture2D(uWearTex, q, 1.5).rgb); }
 vec2 rot(vec2 p, float a){ float c = cos(a), s = sin(a); return vec2(c*p.x + s*p.y, -s*p.x + c*p.y); }
@@ -245,7 +247,22 @@ void main(){
 export class BlendRenderer {
   constructor(canvas) {
     this.canvas = canvas;
-    const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true, premultipliedAlpha: false, antialias: false });
+    this.src = {};            // last uploaded sources, re-uploaded if the GPU context is lost
+    this.paperMean = 0.85;
+    this.baseSize = [1,1]; this.texSize = [1,1];
+    this.onRestore = null;
+    // iOS discards WebGL contexts when the app is backgrounded or memory is tight: keep the canvas alive and rebuild
+    canvas.addEventListener('webglcontextlost', e => e.preventDefault());
+    canvas.addEventListener('webglcontextrestored', () => { this._init(); this._reupload(); this.onRestore?.(); });
+    this._init();
+  }
+  _init() {
+    const opts = { preserveDrawingBuffer: true, premultipliedAlpha: false, antialias: false };
+    // WebGL2 allows mipmaps on any image size: the fit-to-screen preview then averages fine grain and paper
+    // detail the way the exported file looks when viewed small, instead of aliasing it
+    let gl = this.canvas.getContext('webgl2', opts);
+    this.gl2 = !!gl;
+    if (!gl) gl = this.canvas.getContext('webgl', opts);
     if (!gl) throw new Error('WebGL not supported');
     this.gl = gl;
     this.maxSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
@@ -259,7 +276,7 @@ export class BlendRenderer {
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     this.u = {};
-    ['uBase','uTex','uMode','uOpacity','uScale','uRot','uOffset','uFlip','uInvert','uNeutral','uLevels','uFill','uContrast','uBright','uBaseSize','uTexSize','uSeed','uView','uDistress','uAmount','uHtOn','uHtSize','uHtAngle','uHtStyle','uHtGain','uHtRough','uPaperAmt','uMottle','uWear','uWearScale','uGrit','uEdge','uMisreg','uPxScale','uPaperMean','uPaper','uInk','uPaperTex','uWearTex']
+    ['uBase','uTex','uHwWrap','uMode','uOpacity','uScale','uRot','uOffset','uFlip','uInvert','uNeutral','uLevels','uFill','uContrast','uBright','uBaseSize','uTexSize','uSeed','uView','uDistress','uAmount','uHtOn','uHtSize','uHtAngle','uHtStyle','uHtGain','uHtRough','uPaperAmt','uMottle','uWear','uWearScale','uGrit','uEdge','uMisreg','uPxScale','uPaperMean','uPaper','uInk','uPaperTex','uWearTex']
       .forEach(n => this.u[n] = gl.getUniformLocation(prog, n));
     this.baseTex = this._tex();
     this.texTex = this._tex();
@@ -267,9 +284,15 @@ export class BlendRenderer {
     gl.uniform1i(this.u.uTex, 1);
     this.paperTex = this._tex(); this.wearTex = this._tex();
     gl.uniform1i(this.u.uPaperTex, 2); gl.uniform1i(this.u.uWearTex, 3);
-    this.paperMean = 0.85;
-    this.baseSize = [1,1]; this.texSize = [1,1];
   }
+  _reupload() {
+    const s = this.src;
+    if (s.base) this.setBase(...s.base);
+    if (s.tex) this.setTexture(...s.tex);
+    if (s.paper) this.setPaperStock(...s.paper);
+    if (s.wear) this.setWearSource(...s.wear);
+  }
+  get lost() { return this.gl.isContextLost(); }
   _program(vs, fs) {
     const gl = this.gl;
     const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -290,25 +313,36 @@ export class BlendRenderer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128,128,128,0]));
     return t;
   }
-  _upload(tex, src) {
+  _upload(tex, src, mip = true) {
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+    const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+    const pot = (w & (w - 1)) === 0 && (h & (h - 1)) === 0;
+    if (mip && (this.gl2 || pot)) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    } else gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   }
-  setBase(src, w, h) { this._upload(this.baseTex, src); this.baseSize = [w, h]; }
-  setTexture(src, w, h, levels) { this._upload(this.texTex, src); this.texSize = [w, h]; this.levels = levels; this.hasTexture = true; }
-  setPaperStock(src, mean) { this._upload(this.paperTex, src); this.paperMean = mean; }
+  setBase(src, w, h) { this.src.base = [src, w, h]; this._upload(this.baseTex, src); this.baseSize = [w, h]; }
+  setTexture(src, w, h, levels) { this.src.tex = [src, w, h, levels]; this._upload(this.texTex, src); this.texSize = [w, h]; this.levels = levels; this.hasTexture = true; }
+  setPaperStock(src, mean) {
+    this.src.paper = [src, mean]; this._upload(this.paperTex, src); this.paperMean = mean;
+    const gl = this.gl;                                   // 1024² seamless scan: repeat in hardware
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  }
   setWearSource(src) {
     // power-of-two seamless tile, mipmapped: wear stays soft at fit view and crisp at 1:1
+    this.src.wear = [src];
     const gl = this.gl; this._upload(this.wearTex, src);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.generateMipmap(gl.TEXTURE_2D);
   }
   clearTexture() {
+    delete this.src.tex;
     const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.texTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128,128,128,0]));
     this.hasTexture = false;
   }
@@ -331,6 +365,11 @@ export class BlendRenderer {
     gl.uniform2f(u.uOffset, p.offsetX || 0, p.offsetY || 0);
     gl.uniform1f(u.uFlip, p.flip ? -1 : 1);
     gl.uniform1f(u.uFill, { cover: 0, pattern: 1, mirror: 2 }[p.fill] ?? 0);
+    const hw = this.gl2 && p.fill !== 'cover';
+    gl.uniform1f(u.uHwWrap, hw ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE1);
+    const wrap = hw ? (p.fill === 'mirror' ? gl.MIRRORED_REPEAT : gl.REPEAT) : gl.CLAMP_TO_EDGE;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
     gl.uniform1f(u.uInvert, p.invert ? 1 : 0);
     gl.uniform1f(u.uNeutral, p.neutral ? 1 : 0);
     gl.uniform3f(u.uLevels, ...(this.levels || [0, 0.5, 1]));

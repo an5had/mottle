@@ -7,11 +7,13 @@
 <meta name="description" content="Blend textures into your photos with smart blend-mode suggestions.">
 <meta name="theme-color" content="#0b0b0c">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Mottle">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -26,10 +28,10 @@
       <button class="btn ghost icon-only" id="btnCompare" title="Hold to compare (Space)" aria-label="Hold to compare">
         <svg viewBox="0 0 24 24"><path d="M12 3v18"/><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12 5h6a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-6z" class="fill"/></svg>
       </button>
-      <button class="btn ghost" id="btnPhoto">
+      <label class="btn ghost" id="btnPhoto" for="filePhoto" role="button" aria-label="Choose photo">
         <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="m21 15-5-5-9 9"/></svg>
         <span>Photo</span>
-      </button>
+      </label>
       <button class="btn primary" id="btnExport">
         <svg viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 13v4a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3v-4"/></svg>
         <span>Export</span>
@@ -49,7 +51,7 @@
         <h1>Give your photographs a surface.</h1>
         <p>Real paper, film and print textures from public archives, blended with the mode Mottle picks for your image.</p>
         <div class="empty-actions">
-          <button class="btn primary large" id="btnChoose">Choose Photo</button>
+          <label class="btn primary large" id="btnChoose" for="filePhoto" role="button">Choose Photo</label>
           <button class="btn ghost large" id="btnDemo" hidden>Use This Sample</button>
         </div>
         <span class="hint">JPEG, PNG or WebP · your photo never leaves this device</span>
@@ -75,7 +77,11 @@
   </main>
 
   <aside class="inspector glass" id="inspector">
-    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-head" id="sheetHead">
+      <div class="grabber" aria-hidden="true"></div>
+      <h2 id="sheetTitle">Texture</h2>
+      <button class="sheet-done" id="sheetDone" aria-label="Close panel">Done</button>
+    </div>
     <div class="segmented tabs" id="tabs" role="tablist">
       <span class="seg-thumb"></span>
       <button role="tab" data-tab="texture" class="on">Texture</button>
@@ -88,58 +94,36 @@
       <!-- TEXTURE -->
       <section class="pane on" data-pane="texture">
         <div id="sugTexWrap" hidden>
-          <div class="section-head"><h3><svg class="spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Suggested for this photo</h3></div>
+          <div class="section-head"><h3><img class="h-mark" src="icons/icon.svg" alt="">Suggested for this photo</h3></div>
           <div class="sug-cards" id="sugTex"></div>
         </div>
-        <div class="section-head"><h3>My textures</h3><button class="link" id="btnImportTex">Import</button></div>
+        <div class="section-head"><h3>Your textures</h3><label class="link" id="btnImportTex" for="fileTexture" role="button">Import</label></div>
         <div class="tex-grid" id="myGrid"></div>
 
         <div class="section-head"><h3>Library</h3><button class="link" id="btnNoTexture">None</button></div>
         <div class="tex-grid" id="texGrid"></div>
 
-        <div class="section-head"><h3>Fill</h3><span class="pill-badge" id="seamBadge" hidden>Seamless</span></div>
-        <div class="segmented" id="fillSeg">
-          <span class="seg-thumb"></span>
-          <button data-v="cover">Fit</button>
-          <button data-v="pattern">Pattern</button>
-          <button data-v="mirror">Mirror</button>
-        </div>
-        <p class="caption" id="fillCaption">Repeats the texture as a seamless pattern.</p>
-
-        <div class="control" id="scaleCtl">
-          <div class="control-head"><label>Scale</label><output id="scaleVal">1.00×</output></div>
-          <div class="stepper-row">
-            <button class="step" data-step="-1" aria-label="Smaller"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
-            <input type="range" id="scale" min="0" max="1000" value="500" aria-label="Texture scale">
-            <button class="step" data-step="1" aria-label="Larger"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
-          </div>
-          <p class="caption">Scroll or pinch on the photo to scale · drag to move.</p>
-        </div>
-
-        <div class="section-head"><h3>Find more textures</h3></div>
-        <div class="sources" id="sources"></div>
-        <p class="caption">Download from a source, then drop the files here — they’re saved to My Textures on this device. Check each source’s licence before you use or share its textures.</p>
 
         <details class="credits-wrap">
-          <summary>Library credits &amp; licences</summary>
+          <summary>Sources &amp; credits</summary>
+          <p class="caption">Find more textures, then drop the files here or tap Import. They’re saved on this device. Check each source’s licence before sharing your work.</p>
+          <div class="sources" id="sources"></div>
           <div class="credits" id="credits"></div>
-          <p class="caption">Every texture in the library is public domain. Scans were cropped, and surfaces had lighting flattened; colour scans are unaltered.</p>
+          <p class="caption">Every texture in the library is public domain. Scans were cropped and surfaces had their lighting flattened; colour scans are unaltered.</p>
         </details>
       </section>
 
       <!-- BLEND -->
       <section class="pane" data-pane="blend">
         <div class="suggest" id="suggest">
-          <div class="suggest-eyebrow"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Suggested for this photo</div>
+          <div class="sg-top"><img class="sg-mark" src="icons/icon.svg" alt=""><span>Mottle suggests</span><span class="sg-meta" id="sugMeta"></span></div>
           <div class="suggest-main">
-            <div>
-              <div class="suggest-mode" id="sugMode">—</div>
-              <div class="suggest-meta" id="sugMeta"></div>
-            </div>
-            <button class="btn primary small" id="sugApply">Apply</button>
+            <div class="suggest-mode" id="sugMode">—</div>
+            <button class="sg-apply" id="sugApply">Apply</button>
           </div>
           <p class="suggest-reason" id="sugReason">Add a texture to get a suggestion.</p>
           <div class="suggest-tags" id="sugTags"></div>
+          <div class="sg-alts-label" id="sugAltsLabel">Also works</div>
           <div class="suggest-alts" id="sugAlts"></div>
         </div>
 
@@ -214,23 +198,41 @@
 
       <!-- ADJUST -->
       <section class="pane" data-pane="adjust">
-        <div class="card"><div class="card-title">Layer</div>
-        <div class="control"><div class="control-head"><label>Opacity</label><output id="opacityVal">70%</output></div>
-          <input type="range" id="opacity" min="0" max="100" value="70"></div>
-        <div class="control"><div class="control-head"><label>Rotation</label><output id="rotationVal">0°</output></div>
-          <input type="range" id="rotation" min="-180" max="180" value="0" class="centered"></div>
+        <div class="card">
+        <div class="card-head"><div class="card-title">Placement</div><span class="pill-badge" id="seamBadge" hidden>Seamless</span></div>
+        <div class="segmented" id="fillSeg">
+          <span class="seg-thumb"></span>
+          <button data-v="cover">Fit</button>
+          <button data-v="pattern">Pattern</button>
+          <button data-v="mirror">Mirror</button>
         </div>
-        <div class="card"><div class="card-title">Texture tone</div>
-        <div class="control"><div class="control-head"><label>Contrast</label><output id="contrastVal">0</output></div>
-          <input type="range" id="contrast" min="-100" max="100" value="0" class="centered"></div>
-        <div class="control"><div class="control-head"><label>Brightness</label><output id="brightnessVal">0</output></div>
-          <input type="range" id="brightness" min="-100" max="100" value="0" class="centered"></div>
-        </div>
+        <p class="caption" id="fillCaption">Repeats the texture as a seamless pattern.</p>
 
-        <div class="toggle-row">
-          <button class="chip-toggle" id="tInvert"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" class="fill"/></svg>Invert</button>
-          <button class="chip-toggle" id="tFlip"><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 7 4 12l4 5z"/><path d="m16 7 4 5-4 5z" class="fill"/></svg>Flip</button>
-          <button class="chip-toggle" id="tCenter"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>Recenter</button>
+        <div class="control" id="scaleCtl">
+          <div class="control-head"><label>Scale</label><output id="scaleVal">1.00×</output></div>
+          <div class="stepper-row">
+            <button class="step" data-step="-1" aria-label="Smaller"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+            <input type="range" id="scale" min="0" max="1000" value="500" aria-label="Texture scale">
+            <button class="step" data-step="1" aria-label="Larger"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
+          </div>
+          <p class="caption">Drag on the photo to move the texture · pinch to scale.</p>
+        </div>
+          <div class="control"><div class="control-head"><label for="rotation">Rotation</label><output id="rotationVal">0°</output></div>
+            <input type="range" id="rotation" min="-180" max="180" value="0" class="centered"></div>
+          <div class="toggle-row">
+            <button class="chip-toggle" id="tFlip"><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M8 7 4 12l4 5z"/><path d="m16 7 4 5-4 5z" class="fill"/></svg>Flip</button>
+            <button class="chip-toggle" id="tCenter"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>Recenter</button>
+            <button class="chip-toggle" id="tInvert"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" class="fill"/></svg>Invert</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">Tone</div>
+          <div class="control"><div class="control-head"><label for="opacity">Opacity</label><output id="opacityVal">70%</output></div>
+            <input type="range" id="opacity" min="0" max="100" value="70"></div>
+          <div class="control"><div class="control-head"><label for="contrast">Contrast</label><output id="contrastVal">0</output></div>
+            <input type="range" id="contrast" min="-100" max="100" value="0" class="centered"></div>
+          <div class="control"><div class="control-head"><label for="brightness">Brightness</label><output id="brightnessVal">0</output></div>
+            <input type="range" id="brightness" min="-100" max="100" value="0" class="centered"></div>
         </div>
         <button class="btn ghost wide" id="btnReset">Reset Adjustments</button>
       </section>
@@ -259,8 +261,8 @@
   </div>
 
   <div class="toast glass" id="toast"></div>
-  <input type="file" id="filePhoto" accept="image/*" hidden>
-  <input type="file" id="fileTexture" accept="image/*" multiple hidden>
+  <input type="file" id="filePhoto" class="vh" accept="image/*" tabindex="-1">
+  <input type="file" id="fileTexture" class="vh" accept="image/*" multiple tabindex="-1">
 </div>
 <script type="module" src="js/app.js"></script>
 </body>
