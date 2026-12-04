@@ -140,6 +140,48 @@ function render() {
   }
   view.style.width = cssW + 'px'; view.style.height = cssH + 'px';
   R.render(params(), pw, ph);
+  renderLoupe();
+}
+
+// ---------------- print loupe ----------------
+// Halftone dots, grit and paper fibre are often smaller than a screen pixel when the whole photo is fitted on screen,
+// so the fitted preview can only show their average tone. The loupe renders a live crop at exactly the export's
+// resolution (one exported pixel per screen pixel) so the print structure can be judged as it will be saved.
+let LR = null;
+const loupe = $('#loupe');
+S.loupe = { x: 0.5, y: 0.5 };
+const printOn = (d = S.distress) => d.amount > 0 && (d.htOn || d.paperAmt > 0 || d.mottle > 0 || d.wear > 0 || d.grit > 0 || d.edge > 0 || d.misreg > 0);
+function loupeTexture() { return isMobile ? downscale(S.tex.src, S.tex.w, S.tex.h, 2048) : S.tex.up; }
+function renderLoupe() {
+  const show = !!S.base && !S.zoom && !S.compare && app.dataset.tab === 'distress' && toolsOpen() && printOn();
+  loupe.classList.toggle('on', show);
+  if (!show) return;
+  if (!LR) {
+    LR = new BlendRenderer($('#loupeCv'));
+    if (stockImg) LR.setPaperStock(stockImg, stockMean);
+    if (wearImg) LR.setWearSource(wearImg);
+    LR.onRestore = requestRender;
+  }
+  if (LR.baseFor !== S.base.prev) { LR.setBase(S.base.prev, S.base.w, S.base.h); LR.baseFor = S.base.prev; }
+  if (LR.texFor !== S.tex) { if (S.tex) LR.setTexture(loupeTexture(), S.tex.w, S.tex.h, S.tex.levels); else LR.clearTexture(); LR.texFor = S.tex; }
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), L = Math.round(loupe.clientWidth * dpr);
+  const { k } = exportScale();
+  const fw = Math.min(1, L / (S.base.w * k)), fh = Math.min(1, L / (S.base.h * k));
+  const x = Math.min(1 - fw / 2, Math.max(fw / 2, S.loupe.x)), y = Math.min(1 - fh / 2, Math.max(fh / 2, S.loupe.y));
+  S.loupe.x = x; S.loupe.y = y; S.loupe.fw = fw; S.loupe.fh = fh;
+  LR.render(params({ view: [x - fw / 2, y - fh / 2, x + fw / 2, y + fh / 2] }), L, L);
+}
+function bindLoupe() {
+  let last = null;
+  loupe.addEventListener('pointerdown', e => { last = { x: e.clientX, y: e.clientY }; loupe.setPointerCapture?.(e.pointerId); e.stopPropagation(); });
+  loupe.addEventListener('pointermove', e => {
+    if (!last) return;
+    const css = loupe.clientWidth;
+    S.loupe.x -= (e.clientX - last.x) / css * (S.loupe.fw || 0.1);
+    S.loupe.y -= (e.clientY - last.y) / css * (S.loupe.fh || 0.1);
+    last = { x: e.clientX, y: e.clientY }; requestRender();
+  });
+  ['pointerup', 'pointercancel'].forEach(ev => loupe.addEventListener(ev, () => last = null));
 }
 function cssFit() {
   const wrap = $('#canvasWrap').getBoundingClientRect();
@@ -156,7 +198,7 @@ function toggleZoom(clientX, clientY) {
   const maxUp = Math.min(R.maxSize, isMobile ? 4096 : 8192);
   if (S.base.pw < Math.min(S.base.w, maxUp)) {
     const hi = downscale(S.base.src, S.base.w, S.base.h, maxUp);
-    R.setBase(hi, S.base.w, S.base.h); S.base.pw = hi.width;
+    R.setBase(hi, S.base.w, S.base.h); S.base.pw = hi.width; S.base.prev = hi;
   }
   S.zoom = { z, cx: (clientX - r.left) / r.width, cy: (clientY - r.top) / r.height };
   $('#zoomBadge').textContent = Math.round(z * dpr * cssFit() / S.base.w * 100) + '%';
@@ -181,7 +223,7 @@ function setPhoto(src, w, h, name) {
   R.setBase(prev, w, h);
   const small = downscale(src, w, h, isMobile ? 768 : 1024);
   TR.setBase(small, w, h);
-  S.base = { src, w, h, pw: prev.width, name };
+  S.base = { src, w, h, pw: prev.width, prev, name };
   S.recs = null; buildRail();
   const s64 = downscale(src, w, h, 64);
   const d64 = s64.getContext('2d').getImageData(0, 0, s64.width, s64.height).data;
@@ -331,7 +373,7 @@ function setTexture(src, w, h, meta) {
   const { levels, stats: st } = texLevels(src, w, h);
   R.setTexture(up, w, h, [levels[0], levels[1], levels[2]]);
   TR.setTexture(downscale(src, w, h, 512), w, h, [levels[0], levels[1], levels[2]]);
-  S.tex = { src, w, h, levels, stats: st, ...meta };
+  S.tex = { src, w, h, up, levels, stats: st, ...meta };
   S.fill = meta.fill; S.scaleMul = 1; S.offsetX = S.offsetY = 0; S.rotation = 0;
   syncControls();
   if (S.base) app.dataset.state = 'ready';
@@ -679,6 +721,7 @@ function bind() {
     switchTab(b.dataset.tab);
   });
   bindSheetDrag();
+  bindLoupe();
   bindDistress();
   $$('#fillSeg button').forEach(b => b.onclick = () => { S.fill = b.dataset.v; syncControls(); requestRender(); refreshAnalysis(); });
   $$('#fmtSeg button').forEach(b => b.onclick = () => { S.format = b.dataset.v; segSelect($('#fmtSeg'), S.format); $('#qualityCtl').style.display = S.format === 'png' ? 'none' : ''; });
@@ -1007,10 +1050,10 @@ async function loadPrintSources() {
   try {
     stockImg = await getPaperStock();
     stockMean = texLevels(stockImg, stockImg.naturalWidth, stockImg.naturalHeight).levels[1];
-    [R, TR].forEach(r => r.setPaperStock(stockImg, stockMean));
+    [R, TR, LR].forEach(r => r?.setPaperStock(stockImg, stockMean));
     const w = await getPreset('stucco');               // real, isotropic scanned surface drives ink wear and grit
     wearImg = equalize(squareCrop(w.src, w.w, w.h, 1024));
-    [R, TR].forEach(r => r.setWearSource(wearImg));
+    [R, TR, LR].forEach(r => r?.setWearSource(wearImg));
     requestRender(); drawLookThumbs(); buildHero();
   } catch (e) { console.warn('print sources unavailable', e); }
 }
