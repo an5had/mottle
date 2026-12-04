@@ -37,8 +37,8 @@ function show(i) {
   slides.forEach((s, k) => s.classList.toggle('on', k === slide));
   document.querySelectorAll('.ob-dots i').forEach((d, k) => d.classList.toggle('on', k === slide));
   const last = slide === slides.length - 1;
-  $('#obNext').textContent = last ? 'Start making things' : slide === 0 ? 'Tell me more' : 'Fine, go on';
-  $('#obSkip').textContent = last ? 'Maybe later (we’ll pretend we’re fine)' : 'Skip the charm';
+  $('#obNext').textContent = last ? 'Start making things' : ['Show me how', 'Sounds good', 'How do I add it?'][slide];
+  $('#obSkip').textContent = last ? 'Maybe later (we’ll pretend we’re fine)' : 'Skip intro';
   if (last) syncInstall();
 }
 export function openOnboarding() {
@@ -72,7 +72,7 @@ export function initWelcome() {
   $('#about').addEventListener('click', e => { if (e.target.id === 'about') closeAbout(); });
   $('#aboutIntro').onclick = openOnboarding;
   $('#aboutInstall').hidden = standalone();
-  $('#aboutInstall').onclick = () => { openOnboarding(); show(2); };
+  $('#aboutInstall').onclick = () => { openOnboarding(); show(document.querySelectorAll('.ob-slide').length - 1); };
   addEventListener('keydown', e => { if (e.key === 'Escape') { closeAbout(); if ($('#onboard').classList.contains('on')) closeOnboarding(); } });
 
   if (!standalone() && !seen()) setTimeout(openOnboarding, 500);

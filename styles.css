@@ -575,3 +575,17 @@ html.standalone .ob { position: absolute; }
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11M7 10l5 5 5-5M5 20h14'/%3E%3C/svg%3E") center / contain no-repeat; }
 .export-hint { margin: 10px 2px 0; text-align: center; }
 .about-fine b { color: var(--text-2); }
+
+.ob-how { list-style: none; margin: 8px 0 4px; padding: 0; display: grid; gap: 12px; text-align: left; }
+.ob-how li { display: flex; gap: 12px; align-items: flex-start; }
+.ob-how span { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--accent-ink); background: var(--accent); }
+.ob-how div { font-size: 14px; line-height: 1.4; color: var(--text-2); }
+.ob-how div b { display: block; font-size: 15px; margin-bottom: 1px; }
+.ob-why { text-align: left; margin: 4px 0 2px; border-radius: 14px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+.ob-why summary { list-style: none; cursor: pointer; padding: 11px 14px; font-size: 14px; font-weight: 600; color: var(--accent); }
+.ob-why summary::-webkit-details-marker { display: none; }
+.ob-why summary::after { content: '+'; float: right; font-weight: 500; }
+.ob-why[open] summary::after { content: '–'; }
+.ob-why > p, .ob-why .ob-timeline { padding: 0 14px; }
+.ob-why .ob-timeline { padding-bottom: 12px; }
+.ob-why > p { font-size: 14px !important; }
