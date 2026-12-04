@@ -52,7 +52,7 @@ function gradients(Lp, w, h) {
     }
   }
   const coherence = (jxx + jyy) > 1e-9 ? Math.sqrt((jxx - jyy) ** 2 + 4 * jxy * jxy) / (jxx + jyy) : 0;
-  return { edgeDensity: edges / n, detail: mag / n, hv: strong ? hv / strong : 0, coherence };
+  return { edgeDensity: edges / Math.max(1, n), detail: mag / Math.max(1, n), hv: strong ? hv / strong : 0, coherence };
 }
 
 // ---------------- photo ----------------
@@ -110,12 +110,14 @@ export function photoProfile(px, w, h) {
   P.shadows = dark / n; P.highlights = bright / n;
 
   // soft style memberships (0..1) — several can be true at once
+  const openSky = (blueTop / Math.max(1, topN)) * (topFlat / Math.max(1, topBlocks));
+  const portrait = smooth(0.05, 0.2, P.skin) * (1 - smooth(0.18, 0.65, openSky));
   P.style = {
     lowKey: smooth(0.42, 0.28, mean),
     highKey: smooth(0.58, 0.72, mean),
     mono: smooth(0.12, 0.05, P.sat),
-    portrait: smooth(0.05, 0.2, P.skin),
-    landscape: clamp01(P.sky * 0.7 + smooth(0.05, 0.25, P.green) * 0.5) * (1 - smooth(0.08, 0.25, P.skin)),
+    portrait,
+    landscape: clamp01(P.sky * 0.7 + smooth(0.05, 0.25, P.green) * 0.5) * (1 - portrait),
     architecture: smooth(0.32, 0.6, P.hv) * smooth(0.04, 0.12, P.edgeDensity),
     night: smooth(0.28, 0.16, mean) * smooth(0.6, 0.85, P.p95),
     minimal: smooth(0.45, 0.75, flatFrac) * smooth(0.06, 0.02, P.detail),
@@ -231,7 +233,7 @@ export function scoreTexture(P, T, R) {
   }
   const affSum = aff.reduce((a, b) => a + b.v, 0);
   const lead = aff.sort((a, b) => b.v - a.v)[0];
-  const STYLE_WHY = { portrait: 'Flatters skin without competing with the face', landscape: 'Natural surface that suits an open landscape',
+  const STYLE_WHY = { portrait: 'Keeps detail subtle across warm midtones', landscape: 'Natural surface that suits an open landscape',
     architecture: 'Echoes the lines and materials of the architecture', night: 'Suits the mood of a night scene', minimal: 'Gives a minimal frame a physical surface',
     mono: 'Classic match for black-and-white', artwork: 'A printmaker’s surface for graphic artwork', golden: 'Warm light that suits the golden tones', noisy: null };
   add(0.6 * affSum, lead && lead.v > 0.08 ? STYLE_WHY[lead.style] : null);
@@ -245,7 +247,7 @@ export function scoreTexture(P, T, R) {
 }
 
 // Pick k cards that are good *and* different from each other (maximal marginal relevance).
-export function recommend(P, candidates, { k = 5, shuffle = 0 } = {}) {
+export function recommend(P, candidates, { k = 5, shuffle = 0, previous = [] } = {}) {
   const mem = memory();
   const rand = rng(photoSeed(P) + shuffle * 7919);
   const pool = candidates.map(c => {
@@ -258,13 +260,15 @@ export function recommend(P, candidates, { k = 5, shuffle = 0 } = {}) {
   const out = [];
   const sim = (a, b) => (a.T.character === b.T.character ? 0.45 : 0) + (a.group === b.group ? 0.2 : 0) + (a.T.polarity === b.T.polarity ? 0.05 : 0);
   while (out.length < k && pool.length) {
-    let bi = 0, bv = -Infinity;
-    pool.forEach((c, i) => {
+    const fresh = pool.filter(c => !previous.includes(c.key));
+    const eligible = fresh.length ? fresh : pool;
+    let best, bv = -Infinity;
+    eligible.forEach(c => {
       const pen = out.length ? Math.max(...out.map(o => sim(c, o))) : 0;
       const v = c.total - 0.55 * pen;
-      if (v > bv) { bv = v; bi = i; }
+      if (v > bv) { bv = v; best = c; }
     });
-    out.push(pool.splice(bi, 1)[0]);
+    out.push(pool.splice(pool.indexOf(best), 1)[0]);
   }
   noteShown(out.map(o => o.key));
   return out;

@@ -82,8 +82,10 @@ async function decode(file) {
   try { const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); return { src: bmp, w: bmp.width, h: bmp.height }; }
   catch {
     const url = URL.createObjectURL(file);
-    const img = new Image(); img.src = url; await img.decode();
-    return { src: img, w: img.naturalWidth, h: img.naturalHeight };
+    try {
+      const img = new Image(); img.src = url; await img.decode();
+      return { src: img, w: img.naturalWidth, h: img.naturalHeight };
+    } finally { URL.revokeObjectURL(url); }
   }
 }
 function texLevels(src, w, h) {
@@ -195,14 +197,20 @@ function toggleZoom(clientX, clientY) {
 }
 
 // ---------------- photo ----------------
-async function loadPhoto(file) {
-  const { src, w, h } = await decode(file);
-  setPhoto(src, w, h, (file.name || 'photo').replace(/\.[^.]+$/, ''));
+let photoToken = 0;
+async function loadPhoto(file, token = ++photoToken) {
+  try {
+    const { src, w, h } = await decode(file);
+    if (token !== photoToken) { src.close?.(); return; }
+    setPhoto(src, w, h, (file.name || 'photo').replace(/\.[^.]+$/, ''));
+  } catch { if (token === photoToken) toast('Couldn’t open this photo. Try a JPEG, PNG or WebP.'); }
 }
 async function loadDemo() {
   const d = LIBRARY?.demo; if (!d) return;
+  const token = ++photoToken;
   const btn = $('#btnDemo'); btn.disabled = true;
-  try { const blob = await (await fetch(d.file)).blob(); await loadPhoto(new File([blob], 'colorado-highsmith.webp', { type: blob.type })); }
+  try { const blob = await (await fetch(d.file)).blob(); await loadPhoto(new File([blob], 'colorado-highsmith.webp', { type: blob.type }), token); }
+  catch { if (token === photoToken) toast('Sample unavailable. Try again when online.'); }
   finally { btn.disabled = false; }
 }
 function setPhoto(src, w, h, name) {
@@ -212,7 +220,8 @@ function setPhoto(src, w, h, name) {
   const small = downscale(src, w, h, isMobile ? 768 : 1024);
   TR.setBase(small, w, h);
   S.base = { src, w, h, pw: prev.width, prev, name };
-  S.recs = null; buildRail();
+  ++texSugToken; trLock = false; S.recs = null; $('#sugTexWrap').hidden = true; buildRail();
+  $('#btnCompare').disabled = $('#btnExport').disabled = false;
   const s64 = downscale(src, w, h, 64);
   const d64 = s64.getContext('2d').getImageData(0, 0, s64.width, s64.height).data;
   S.base.stats = stats(d64);
@@ -253,6 +262,10 @@ async function suggestTextures(reshuffle = false) {
   trLock = true;
   try { await rankTextures(token); } finally { if (token === texSugToken) trLock = false; }
 }
+function previewSize({ w, h }, longest) {
+  const scale = longest / Math.max(w, h);
+  return [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
+}
 const pixelsOf = (src, w, h, max) => { const c = downscale(src, w, h, max); return [c.getContext('2d').getImageData(0, 0, c.width, c.height).data, c.width, c.height]; };
 const texProfiles = new Map();
 function texProfileFor(key, t) {
@@ -265,7 +278,7 @@ async function rankTextures(token) {
   if (!base.profile) base.profile = photoProfile(...pixelsOf(base.src, base.w, base.h, 192));
   const P = base.profile;
   if (!base.cands) {
-    const W = 96, H = Math.max(8, Math.round(96 * base.h / base.w));
+    const [W, H] = previewSize(base, 96);
     const cands = [];
     for (const p of PRESETS) {
       await new Promise(r => setTimeout(r, 0));          // stay responsive
@@ -280,10 +293,12 @@ async function rankTextures(token) {
       for (const m of MODES) { TR.render(params({ ...over, mode: m.id, opacity: 1, compare: false }), W, H); results[m.key] = compareCached(basePx, TR.readPixels(W, H)); }
       const best = suggest({ base: base.stats, tex: tst, results, neutral: S.neutral }).top[0];
       // card preview: the photo with this texture at its best blend
-      const PW = 240, PH = 300, sw = Math.round(PH * base.w / base.h);
-      TR.render(params({ ...over, mode: modeByKey(best.key).id, opacity: best.opacity, compare: false }), sw, PH);
+      const PW = 240, PH = 300, fraction = Math.min(1, (PW / PH) / (base.w / base.h));
+      const height = Math.min(1, (base.w / base.h) / (PW / PH));
+      const crop = [(1 - fraction) / 2, (1 - height) / 2, (1 + fraction) / 2, (1 + height) / 2];
+      TR.render(params({ ...over, mode: modeByKey(best.key).id, opacity: best.opacity, compare: false, view: crop }), PW, PH);
       const cv = document.createElement('canvas'); cv.width = PW; cv.height = PH;
-      cv.getContext('2d').drawImage(thumbCanvas, (PW - sw) / 2, 0);
+      cv.getContext('2d').drawImage(thumbCanvas, 0, 0);
       const T = texProfileFor(p.key, t);
       const { score, reasons } = scoreTexture(P, T, best);
       cands.push({ key: p.key, p, group: p.group, T, best, cv, score, reasons });
@@ -292,7 +307,7 @@ async function rankTextures(token) {
     if (token !== texSugToken) return;
     base.cands = cands;
   }
-  const picks = recommend(P, base.cands, { k: 5, shuffle: sugShuffle });
+  const picks = recommend(P, base.cands, { k: 5, shuffle: sugShuffle, previous: sugShuffle ? (S.recs || []).map(r => r.key) : [] });
   S.recs = picks;
   host.innerHTML = '';
   picks.forEach((s, i) => {
@@ -326,20 +341,22 @@ function buildRail() {
   const item = (key, label, onPick, rec) => {
     const b = document.createElement('button');
     b.className = 'rail-item' + (rec ? ' rec' : ''); b.dataset.key = key;
-    b.innerHTML = `<span class="rt-thumb">${railThumb(key)}</span><span class="rt-label">${label}</span>`;
-    b.onclick = () => { onPick(); if (rec) toast(`<b>${label}</b> · ${whyFor(rec)}`); };
+    b.innerHTML = `<span class="rt-thumb">${railThumb(key)}</span><span class="rt-label"></span>`;
+    b.querySelector('.rt-label').textContent = label;
+    b.onclick = () => { onPick(); if (rec) toast(`${label} · ${whyFor(rec)}`); };
     return b;
   };
-  list.innerHTML = '';
-  if (recs.length) list.insertAdjacentHTML('beforeend', '<span class="rail-title">For you</span>');
+  list.innerHTML = `<button class="rail-item rail-none" id="railNone"><span class="rt-thumb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="m6 18 12-12"/></svg></span><span class="rt-label">None</span></button>`;
   recs.forEach(r => list.appendChild(item(r.key, r.p.label, () => selectPreset(r.p), r)));
   if (recs.length) list.insertAdjacentHTML('beforeend', '<span class="rail-rule"></span>');
   PRESETS.filter(p => !recKeys.has(p.key)).forEach(p => list.appendChild(item(p.key, p.label, () => selectPreset(p))));
   const mine = [...document.querySelectorAll('#myGrid .tex:not(.tex-add)')];
   if (mine.length) list.insertAdjacentHTML('beforeend', '<span class="rail-rule"></span>');
   mine.forEach(t => list.appendChild(item(t.dataset.key, t.querySelector('.tex-label').textContent, () => t.click())));
-  list.insertAdjacentHTML('beforeend', `<label class="rail-item rail-add" for="fileTexture" role="button"><span class="rt-thumb">${PLUS}</span><span class="rt-label">Import</span></label>
-    <button class="rail-item rail-none" id="railNone"><span class="rt-thumb">${XICO}</span><span class="rt-label">None</span></button>`);
+  list.insertAdjacentHTML('beforeend', `<button class="rail-item rail-add" id="railMore" aria-label="Refresh texture suggestions">
+    <span class="rt-thumb"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg></span><span class="rt-label">Refresh</span></button>`);
+  $('#railMore').onclick = () => suggestTextures(true);
+  list.insertAdjacentHTML('beforeend', `<label class="rail-item rail-add" tabindex="0" for="fileTexture" role="button"><span class="rt-thumb">${PLUS}</span><span class="rt-label">Import</span></label>`);
   $('#railNone').onclick = clearTexture;
   list.scrollTop = 0;
   markActiveTexture();
@@ -351,7 +368,12 @@ function texCache(key, t) {
 }
 function markActiveTexture() {
   const k = S.tex?.key;
-  $$('.tex, .sug-card, .rail-item').forEach(t => t.classList.toggle('on', !!k && t.dataset.key === k));
+  $$('.tex[data-key], .sug-card, #railList button[data-key], #railNone').forEach(t => {
+    const selected = t.id === 'railNone' ? !k : t.dataset.key === k;
+    t.classList.toggle('on', selected);
+    t.setAttribute('aria-pressed', String(selected));
+  });
+  $('#btnNoTexture').setAttribute('aria-pressed', String(!k));
 }
 
 // ---------------- texture ----------------
@@ -371,6 +393,7 @@ function setTexture(src, w, h, meta) {
   refreshAnalysis(true);
 }
 function clearTexture() {
+  ++selectToken; S.suggestion = null; autoApplyNext = false;
   S.tex = null; R.clearTexture(); TR.clearTexture();
   markActiveTexture();
   $('#seamBadge').hidden = true;
@@ -383,8 +406,11 @@ async function selectPreset(p) {
   const tok = ++selectToken;
   notePicked(p.key);
   document.querySelector(`.tex[data-key="${p.key}"]`)?.classList.add('loading');
-  const { src, w, h } = await getPreset(p.key);
-  document.querySelector(`.tex[data-key="${p.key}"]`)?.classList.remove('loading');
+  let texture;
+  try { texture = await getPreset(p.key); }
+  catch { if (tok === selectToken) toast('Texture unavailable. Try again when online.'); return; }
+  finally { document.querySelector(`.tex[data-key="${p.key}"]`)?.classList.remove('loading'); }
+  const { src, w, h } = texture;
   if (tok !== selectToken) return;
   setTexture(src, w, h, { key: p.key, name: p.label, defScale: p.scale, fill: p.fill, seamless: p.fill === 'pattern' });
 }
@@ -392,7 +418,10 @@ async function selectPreset(p) {
 // ---------------- analysis + thumbnails ----------------
 let analysisTimer = 0, autoApplyNext = false;
 function refreshAnalysis(autoApply = false) {
-  if (autoApply) autoApplyNext = true;
+  if (autoApply) {
+    autoApplyNext = true;
+    $('#blendSuggestions').hidden = true;
+  }
   clearTimeout(analysisTimer);
   $('#suggest').classList.add('thinking');
   analysisTimer = setTimeout(runAnalysis, 140);
@@ -401,7 +430,7 @@ function runAnalysis() {
   if (trLock) { analysisTimer = setTimeout(runAnalysis, 150); return; }
   $('#suggest').classList.remove('thinking');
   if (!S.base || !S.tex) { renderSuggestion(null); drawModeThumbs(); return; }
-  const W = 160, H = Math.max(8, Math.round(160 * S.base.h / S.base.w));
+  const [W, H] = previewSize(S.base, 160);
   TR.render(params({ compare: true, distress: null, view: null }), W, H);
   const basePx = TR.readPixels(W, H);
   const results = {};
@@ -415,7 +444,7 @@ function runAnalysis() {
     autoApplyNext = false;
     const t = sug.top[0];
     S.mode = t.key; S.opacity = t.opacity; syncControls(); requestRender();
-    toast(`Suggested <b>${t.label}</b> · ${Math.round(t.opacity * 100)}%`);
+    toast(`Suggested ${t.label} · ${Math.round(t.opacity * 100)}%`);
   }
   renderSuggestion(sug);
   drawModeThumbs();
@@ -443,7 +472,7 @@ function drawModeThumbs() {
   thumbTimer = setTimeout(() => {
     if (!S.base) return;
     if (trLock) return drawModeThumbs();
-    const W = 120, H = Math.round(120 * S.base.h / S.base.w);
+    const [W, H] = previewSize(S.base, 120);
     const topKeys = new Set((S.suggestion?.top || []).map(t => t.key));
     for (const m of MODES) {
       const cell = document.querySelector(`.mode[data-key="${m.key}"]`);
@@ -451,36 +480,71 @@ function drawModeThumbs() {
       TR.render(params({ mode: m.id, opacity: Math.max(S.opacity, 0.6), compare: false, distress: null, view: null }), W, H);
       if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
       cv.getContext('2d').drawImage(thumbCanvas, 0, 0);
+      const rail = document.querySelector(`#blendRailList > [data-key="${m.key}"]`);
+      const railCanvas = rail.querySelector('canvas');
+      railCanvas.width = W; railCanvas.height = H;
+      railCanvas.getContext('2d').drawImage(cv, 0, 0);
+      rail.classList.toggle('rec', topKeys.has(m.key) && !!S.tex);
       const star = cell.querySelector('.mode-star');
       if (topKeys.has(m.key) && S.tex && !star) cell.querySelector('.mode-thumb').insertAdjacentHTML('beforeend', `<span class="mode-star">${STAR}</span>`);
       if ((!topKeys.has(m.key) || !S.tex) && star) star.remove();
+    }
+    for (const button of $$('#blendSuggestionItems button')) {
+      const canvas = button.querySelector('canvas');
+      TR.render(params({ mode: modeByKey(button.dataset.key).id, opacity: Number(button.dataset.op), compare: false, distress: null, view: null }), W, H);
+      canvas.width = W; canvas.height = H;
+      canvas.getContext('2d').drawImage(thumbCanvas, 0, 0);
     }
   }, 60);
 }
 
 function renderSuggestion(sug) {
-  const card = $('#suggest');
+  const railItems = $('#blendSuggestionItems');
+  railItems.replaceChildren();
+  $('#blendSuggestions').hidden = !sug?.top.length;
+  for (const item of sug?.top || []) {
+    const button = previewRailItem(item);
+    button.dataset.op = item.opacity;
+    button.title = item.reason;
+    const opacity = document.createElement('small');
+    opacity.textContent = `${Math.round(item.opacity * 100)}%`;
+    button.append(opacity);
+    button.onclick = () => applyBlendSuggestion(item.key, item.opacity);
+    railItems.append(button);
+  }
   if (!sug) {
     $('#sugMode').textContent = '—'; $('#sugMeta').textContent = '';
     $('#sugReason').textContent = S.base ? 'Pick a texture to get a suggestion.' : 'Add a photo and a texture to get a suggestion.';
-    $('#sugTags').innerHTML = ''; $('#sugAlts').innerHTML = ''; $('#sugAltsLabel').hidden = true; $('#sugApply').disabled = true; return;
+    $('#sugAlts').innerHTML = ''; $('#sugAltsLabel').hidden = true; $('#sugApply').disabled = true; return;
   }
   const t = sug.top[0];
   $('#sugMode').textContent = t.label;
   $('#sugMeta').textContent = `${Math.round(t.opacity * 100)}% opacity`;
   $('#sugAltsLabel').hidden = sug.top.length < 2;
   $('#sugReason').textContent = t.reason;
-  $('#sugTags').innerHTML = [sug.photoTag, sug.texTag].map(x => `<span>${x}</span>`).join('');
   $('#sugAlts').innerHTML = sug.top.slice(1).map(a => `<button data-key="${a.key}" data-op="${a.opacity}">${a.label}<small>${Math.round(a.opacity * 100)}%</small></button>`).join('');
   $('#sugApply').disabled = false;
   updateApplied();
-  card.animate([{ opacity: .4, transform: 'scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.32,.72,0,1)' });
 }
 function updateApplied() {
   const t = S.suggestion?.top[0];
   const applied = t && t.key === S.mode && Math.abs(t.opacity - S.opacity) < 0.001;
   $('#suggest').classList.toggle('applied', !!applied);
   $('#sugApply').textContent = applied ? 'Applied' : 'Apply';
+  for (const button of $$('#blendSuggestionItems button')) {
+    const selected = button.dataset.key === S.mode && Math.abs(Number(button.dataset.op) - S.opacity) < 0.001;
+    button.classList.toggle('on', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  }
+}
+
+function applyBlendSuggestion(key, opacity) {
+  autoApplyNext = false;
+  S.mode = key;
+  S.opacity = opacity;
+  syncControls();
+  requestRender();
+  drawModeThumbs();
 }
 
 // ---------------- UI build ----------------
@@ -526,9 +590,18 @@ function buildPresetGrid() {
 function buildCredits() {
   if (!LIBRARY) return;
   const rows = LIBRARY.textures.map(t => `<a class="credit" href="${t.page}" target="_blank" rel="noopener noreferrer">
-      <img src="${t.thumb}" alt=""><div><b>${t.label}</b><span>${t.license} · ${t.group === 'Surfaces' ? 'Library of Congress, HABS' : t.key === 'foxed-paper' ? 'Wikimedia Commons' : 'Internet Archive Book Images'}</span></div></a>`).join('');
+      <img src="${t.thumb}" alt=""><div>${t.label}<span>${t.license} · ${t.group === 'Surfaces' ? 'Library of Congress, HABS' : t.key === 'foxed-paper' ? 'Wikimedia Commons' : 'Internet Archive Book Images'}</span></div></a>`).join('');
   const d = LIBRARY.demo;
   $('#credits').innerHTML = rows + `<a class="credit" href="${d.page}" target="_blank" rel="noopener noreferrer"><img src="${d.file}" alt=""><div><b>Sample photo</b><span>${d.author} · ${d.license} · Library of Congress</span></div></a>`;
+}
+
+function previewRailItem({ key, label }) {
+  const button = document.createElement('button');
+  button.className = 'rail-item';
+  button.dataset.key = key;
+  button.innerHTML = '<span class="rt-thumb"><canvas width="1" height="1"></canvas></span><span class="rt-label"></span>';
+  button.querySelector('.rt-label').textContent = label;
+  return button;
 }
 
 function buildModeGrid() {
@@ -540,7 +613,10 @@ function buildModeGrid() {
       const b = document.createElement('button');
       b.className = 'mode'; b.dataset.key = m.key; b.title = m.label;
       b.innerHTML = `<div class="mode-thumb"><canvas></canvas></div><span class="mode-name">${m.label}</span>`;
-      b.onclick = () => { S.mode = m.key; syncControls(); requestRender(); };
+      const rail = previewRailItem(m);
+      if (m === g.modes[0]) $('#blendRailList').insertAdjacentHTML('beforeend', `<span class="rail-title">${g.name}</span>`);
+      $('#blendRailList').appendChild(rail);
+      b.onclick = rail.onclick = () => { autoApplyNext = false; S.mode = m.key; syncControls(); requestRender(); };
       grid.appendChild(b);
     });
     host.appendChild(grid);
@@ -581,17 +657,22 @@ function addMyTile(rec, prepend) {
   b.className = 'tex'; b.dataset.key = 'my-' + rec.id;
   const url = URL.createObjectURL(rec.thumb || rec.blob);
   b.innerHTML = `<div class="tex-thumb"><img src="${url}" alt="" draggable="false">${rec.seamless ? '<span class="tex-seam">SEAMLESS</span>' : ''}</div>
-    <span class="tex-label">${rec.name}</span><span class="tex-del" role="button" aria-label="Remove">${XICO}</span>`;
+    <span class="tex-label"></span><span class="tex-del" role="button" aria-label="Remove">${XICO}</span>`;
+  b.querySelector('.tex-label').textContent = rec.name;
   b.onclick = async e => {
     if (e.target.closest('.tex-del')) {
       e.stopPropagation();
       await DB.del(rec.id); myTextures.delete(rec.id);
-      b.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.8)' }], { duration: 260, easing: 'ease-in' }).onfinish = () => b.remove();
+      b.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.8)' }], { duration: 260, easing: 'ease-in' }).onfinish = () => { b.remove(); buildRail(); URL.revokeObjectURL(url); };
       if (S.tex?.key === b.dataset.key) clearTexture();
       return;
     }
-    let entry = myTextures.get(rec.id);
-    if (!entry.decoded) entry.decoded = await decode(rec.blob);
+    const token = ++selectToken;
+    const entry = myTextures.get(rec.id);
+    if (!entry) return;
+    try { entry.decoded ||= await decode(rec.blob); }
+    catch { if (token === selectToken) toast('Couldn’t open this texture.'); return; }
+    if (token !== selectToken || !myTextures.has(rec.id)) return;
     const { src, w, h } = entry.decoded;
     setTexture(src, w, h, { key: b.dataset.key, name: rec.name, defScale: rec.seamless ? 1 : 1, fill: rec.seamless ? 'pattern' : 'cover', seamless: rec.seamless });
   };
@@ -635,21 +716,83 @@ function setRangeFill(el) {
 const scaleToSlider = m => Math.round(500 + Math.log2(m) / 3 * 500);
 const sliderToScale = v => Math.pow(2, (v - 500) / 500 * 3);
 
+let hudActiveControl = null;
+let hudEditorMotion;
+const hudControlLabels = Object.fromEntries($$('.hud-controls button').map(button => [button.dataset.control, button.getAttribute('aria-label')]));
+const looksActive = () => app.dataset.tab === 'distress';
+const textureControlsActive = () => app.dataset.tab === 'texture' || app.dataset.tab === 'adjust';
+const hudUsesIslands = () => looksActive() || textureControlsActive();
+const hudSource = id => $(looksActive() && id !== 'opacity' ? '#d_' + id : '#' + id);
+
+function syncHud() {
+  const looking = looksActive();
+  const islands = hudUsesIslands();
+  const id = hudActiveControl || 'opacity';
+  const label = hudControlLabels[id] || 'Opacity';
+  const source = hudSource(id);
+  const slider = $('#hudOpacity');
+  slider.min = source.min;
+  slider.max = source.max;
+  slider.value = source.value;
+  setRangeFill(slider);
+  const progress = slider.style.getPropertyValue('--p');
+  $('.hud-meter').style.setProperty('--hud-progress', progress);
+
+  const unit = id === 'htSize' ? 'lpi' : id === 'htAngle' || id === 'rotation' ? '°' : id === 'scale' ? '×' : '%';
+  const value = hudReadoutValue();
+  $('#hudReadout').textContent = value + (unit === 'lpi' ? ' lpi' : unit);
+  slider.setAttribute('aria-valuetext', `${value} ${unit === 'lpi' ? 'lines per inch' : unit === '°' ? 'degrees' : unit === '×' ? 'times' : 'percent'}`);
+  const hudLabel = $('#hudLabel');
+  if (hudLabel.textContent !== label || hudLabel.dataset.min !== slider.min || hudLabel.dataset.max !== slider.max) {
+    hudLabel.textContent = label;
+    hudLabel.dataset.min = slider.min;
+    hudLabel.dataset.max = slider.max;
+    const min = Number(slider.min), max = Number(slider.max);
+    $$('.hud-ticks span').forEach((tick, index) => {
+      const value = min + (max - min) * index / 4;
+      tick.textContent = id === 'htSize' ? Math.round(1 / (10 * htSizeFrom(value)))
+        : id === 'scale' ? Number(sliderToScale(value).toFixed(2))
+        : Math.round(value);
+    });
+  }
+  $('#hudControls').hidden = !looking;
+  $('#textureHudControls').hidden = !textureControlsActive();
+  $('#hud').classList.toggle('island-hud', islands);
+  $('#hudMode').hidden = islands;
+  $('#hudEditor').hidden = islands && !hudActiveControl;
+  $('#hudSeparator').hidden = islands;
+  $$('.hud-controls button').forEach(button =>
+    button.setAttribute('aria-expanded', String(button.dataset.control === hudActiveControl)));
+
+  const selection = looking ? (LOOKS.find(l => l.key === S.look)?.label || 'Custom') : modeByKey(S.mode).label;
+  $('#hudModeName').textContent = selection;
+  $('#sheetSelection').textContent = app.dataset.tab === 'adjust' ? (S.tex?.name || '') : selection;
+}
+
+function hudReadoutValue() {
+  if (hudActiveControl === 'htSize') return Math.round(1 / S.distress.htSize / 10);
+  if (hudActiveControl === 'scale') return Number(S.scaleMul.toFixed(S.scaleMul < 0.13 ? 3 : 2));
+  return $('#hudOpacity').value;
+}
+
 function syncControls() {
   const set = (id, v, label) => { const el = $('#' + id); el.value = v; setRangeFill(el); if (label != null) $('#' + id + 'Val').textContent = label; };
   set('opacity', Math.round(S.opacity * 100), Math.round(S.opacity * 100) + '%');
-  set('hudOpacity', Math.round(S.opacity * 100)); $('#hudOpacityVal').textContent = Math.round(S.opacity * 100) + '%';
   set('rotation', S.rotation, S.rotation + '°');
   set('contrast', Math.round(S.contrast * 100), fmtSigned(Math.round(S.contrast * 100)));
   set('brightness', Math.round(S.brightness * 100), fmtSigned(Math.round(S.brightness * 100)));
   set('scale', scaleToSlider(S.scaleMul), S.scaleMul.toFixed(2) + '×');
+  syncHud();
   $('#tInvert').classList.toggle('on', S.invert);
   $('#tFlip').classList.toggle('on', S.flip);
   $('#neutral').checked = S.neutral;
-  $('#hudModeName').textContent = modeByKey(S.mode).label;
-  $$('.mode').forEach(m => m.classList.toggle('on', m.dataset.key === S.mode));
+  $$('.mode, #blendRailList > button').forEach(m => {
+    const selected = m.dataset.key === S.mode;
+    m.classList.toggle('on', selected);
+    m.setAttribute('aria-pressed', String(selected));
+  });
   segSelect($('#fillSeg'), S.fill);
-  $('#fillCaption').textContent = { cover: 'Stretches one copy of the texture to fill the frame.', pattern: 'Repeats the texture as a seamless pattern.', mirror: 'Repeats with mirrored tiles, hiding seams in any texture.' }[S.fill];
+  $('#fillCaption').textContent = { cover: 'Fills the frame with one copy, preserving its proportions.', pattern: 'Repeats the texture as a seamless pattern.', mirror: 'Repeats with mirrored tiles, hiding seams in any texture.' }[S.fill];
   updateApplied();
 }
 const fmtSigned = v => (v > 0 ? '+' : '') + v;
@@ -665,23 +808,37 @@ function layoutSeg(seg) {
   th.style.transform = `translateX(${on.offsetLeft - 2}px)`;
 }
 
-const TAB_TITLES = { texture: 'Texture', blend: 'Blend', distress: 'Print', adjust: 'Adjust' };
-// phones: the Texture tab is a rail of textures on the right edge of the photo (thumb reach); the other tabs are a bottom sheet
+const TAB_TITLES = { texture: 'Texture', blend: 'Blend', distress: 'Looks', adjust: 'Texture Settings' };
+// Phone browsing uses a right-hand rail. Detailed settings use the bottom sheet.
 const phone = () => matchMedia('(max-width: 820px)').matches;
-const railMode = () => phone() && app.dataset.tab === 'texture';
+const railMode = () => phone() && (app.dataset.tab === 'texture' || (['blend', 'distress'].includes(app.dataset.tab) && !app.classList.contains('rail-settings')));
+const selectedTool = () => app.dataset.tab === 'adjust' ? 'texture' : app.dataset.tab;
 const toolsOpen = () => !app.classList.contains('full');
 function setSheet(open) {
   if (railMode()) { app.classList.add('sheet-collapsed'); app.classList.toggle('rail-open', open); }
   else { app.classList.toggle('sheet-collapsed', !open); app.classList.remove('rail-open'); }
   app.classList.toggle('full', !open);
+  $('#inspector').inert = !open || railMode();
+  for (const button of $$('#tabbar button')) {
+    button.setAttribute('aria-pressed', String(open && button.dataset.tab === selectedTool()));
+  }
   $('#viewToggle').setAttribute('aria-label', open ? 'Full view' : 'Show tools');
   requestAnimationFrame(requestRender);
 }
 function switchTab(name) {
+  if (phone() && name === 'blend' && !S.tex) {
+    switchTab('texture'); toast('Choose a texture to try blend modes'); return;
+  }
+  app.classList.toggle('rail-settings', name === 'adjust');
   $('#sheetTitle').textContent = TAB_TITLES[name];
-  segSelect($('#tabs'), name);
-  $$('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  if (app.dataset.tab !== name) {
+    hudEditorMotion?.cancel();
+    hudActiveControl = name === 'distress' ? 'amount' : name === 'texture' || name === 'adjust' ? 'opacity' : null;
+  }
   app.dataset.tab = name;
+  segSelect($('#tabs'), selectedTool());
+  $$('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === selectedTool()));
+  syncHud();
   setSheet(true);
   if (name === 'distress') drawLookThumbs();
   $$('.pane').forEach(p => p.classList.toggle('on', p.dataset.pane === name));
@@ -689,18 +846,27 @@ function switchTab(name) {
 }
 
 let toastTimer;
-function toast(html) {
-  const t = $('#toast'); t.innerHTML = html; t.classList.add('on');
+function toast(message) {
+  const t = $('#toast'); t.textContent = message; t.classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
 }
 
 function bind() {
+  app.addEventListener('keydown', e => {
+    const picker = e.target.closest('label[for][role=button]');
+    if (picker && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault(); picker.click();
+    }
+  });
+  $$('.settings-group').forEach(group => group.addEventListener('toggle', () => {
+    if (group.open) group.querySelectorAll('.segmented').forEach(layoutSeg);
+  }));
   $('#btnDemo').onclick = loadDemo;
   $('#zoomBadge').onclick = () => toggleZoom();
   $('#filePhoto').onchange = e => { const f = e.target.files[0]; if (f) loadPhoto(f); e.target.value = ''; };
   $('#fileTexture').onchange = e => { importTextures([...e.target.files]); e.target.value = ''; };
   $('#btnNoTexture').onclick = clearTexture;
-  $('#railMore').onclick = $('#sugMore').onclick = () => suggestTextures(true);
+  $('#sugMore').onclick = () => suggestTextures(true);
 
   $$('#tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
   $$('#tabbar button').forEach(b => b.onclick = () => {
@@ -716,7 +882,32 @@ function bind() {
 
   const live = (id, fn) => $('#' + id).addEventListener('input', e => { setRangeFill(e.target); fn(+e.target.value); syncControls(); requestRender(); });
   live('opacity', v => S.opacity = v / 100);
-  live('hudOpacity', v => S.opacity = v / 100);
+  const changeLevel = value => {
+    if (looksActive() && hudActiveControl !== 'amount') S.distress.htOn = true;
+    const control = hudSource(hudActiveControl || 'opacity');
+    control.value = value;
+    control.dispatchEvent(new Event('input'));
+  };
+  $('#hudOpacity').addEventListener('input', e => changeLevel(+e.target.value));
+  $('#hudOpacity').addEventListener('change', () => {
+    if (['scale', 'rotation', 'contrast', 'brightness'].includes(hudActiveControl)) refreshAnalysis();
+  });
+
+  const editor = $('#hudEditor');
+  $('#hud').addEventListener('click', e => {
+    const button = e.target.closest('.hud-controls button[data-control]');
+    if (!button || button.dataset.control === hudActiveControl) return;
+    hudActiveControl = button.dataset.control;
+    syncHud();
+    hudEditorMotion?.cancel();
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      hudEditorMotion = editor.animate(
+        [{ opacity: .5, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 240, easing: 'cubic-bezier(.2,.78,.25,1)' }
+      );
+    }
+  });
+
   live('rotation', v => S.rotation = v);
   live('contrast', v => S.contrast = v / 100);
   live('brightness', v => S.brightness = v / 100);
@@ -734,11 +925,29 @@ function bind() {
   $('#tFlip').onclick = () => { S.flip = !S.flip; syncControls(); requestRender(); drawModeThumbs(); };
   $('#tCenter').onclick = () => { S.offsetX = S.offsetY = 0; S.rotation = 0; syncControls(); requestRender(); drawModeThumbs(); };
   $('#btnReset').onclick = () => { Object.assign(S, { rotation: 0, contrast: 0, brightness: 0, invert: false, flip: false, offsetX: 0, offsetY: 0, scaleMul: 1 }); syncControls(); requestRender(); refreshAnalysis(); };
-  $('#neutral').onchange = e => { S.neutral = e.target.checked; requestRender(); refreshAnalysis(); setTimeout(suggestTextures, 300); toast(S.neutral ? 'Texture neutralized · <b>no tint</b>' : 'Keeping texture colours'); };
+  $('#neutral').onchange = e => { S.neutral = e.target.checked; requestRender(); refreshAnalysis(); setTimeout(suggestTextures, 300); toast(S.neutral ? 'Texture neutralized · no tint' : 'Keeping texture colours'); };
 
-  $('#sugApply').onclick = () => { const t = S.suggestion?.top[0]; if (!t) return; S.mode = t.key; S.opacity = t.opacity; syncControls(); requestRender(); drawModeThumbs(); };
-  $('#sugAlts').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.mode = b.dataset.key; S.opacity = +b.dataset.op; syncControls(); requestRender(); drawModeThumbs(); };
-  $('#hudMode').onclick = () => { switchTab('blend'); document.querySelector(`.mode[data-key="${S.mode}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  $('#sugApply').onclick = () => { const t = S.suggestion?.top[0]; if (t) applyBlendSuggestion(t.key, t.opacity); };
+  $('#sugAlts').onclick = e => { const b = e.target.closest('button'); if (b) applyBlendSuggestion(b.dataset.key, Number(b.dataset.op)); };
+  $('#textureSettings').onclick = () => {
+    switchTab('adjust');
+    $('#returnRail').focus({ preventScroll: true });
+  };
+  $('#desktopTextureSettings').onclick = () => switchTab('adjust');
+  $('#desktopTextureBack').onclick = () => switchTab('texture');
+  $('#blendSettings').onclick = $('#printSettings').onclick = () => {
+    app.classList.add('rail-settings');
+    $('#sheetTitle').textContent = app.dataset.tab === 'blend' ? 'Blend Settings' : 'Look Settings';
+    setSheet(true);
+    $('#returnRail').focus({ preventScroll: true });
+  };
+  $('#returnRail').onclick = () => {
+    const tab = selectedTool();
+    switchTab(tab);
+    const settingsButton = { texture: '#textureSettings', blend: '#blendSettings', distress: '#printSettings' }[tab];
+    $(settingsButton).focus({ preventScroll: true });
+  };
+  $('#hudMode').onclick = () => { switchTab('blend'); if (phone()) return; document.querySelector(`.mode[data-key="${S.mode}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 
   // compare
   const cmp = on => { if (!S.base || S.compare === on) return; S.compare = on; $('#canvasWrap').classList.toggle('comparing', on); requestRender(); };
@@ -746,7 +955,9 @@ function bind() {
   bc.addEventListener('pointerdown', () => cmp(true));
   ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => bc.addEventListener(ev, () => cmp(false)));
   addEventListener('keydown', e => {
-    if (e.target.matches('input:not([type=range])')) return;
+    if (!S.base || $('.ob.on, #exportPop.on') || e.altKey || e.metaKey || e.ctrlKey) return;
+    if (e.defaultPrevented) return;
+    if (e.target.closest?.('button, label, input, a, summary, [contenteditable=true]') && e.target !== bc) return;
     if (e.code === 'Space') { e.preventDefault(); cmp(true); }
     if (e.shiftKey && (e.key === '+' || e.key === '=' || e.key === '_' || e.key === '-')) {
       const i = MODES.findIndex(m => m.key === S.mode), d = (e.key === '+' || e.key === '=') ? 1 : -1;
@@ -757,17 +968,19 @@ function bind() {
   });
   addEventListener('keyup', e => { if (e.code === 'Space') cmp(false); });
 
+  addEventListener('blur', () => cmp(false));
+
   // export
   const pop = $('#exportPop'), bd = $('#exportBackdrop');
   const closePop = () => { pop.classList.remove('on'); bd.classList.remove('on'); resetExport(); };
   $('#btnExport').onclick = () => {
     if (!S.base) return;
     const { k } = exportScale();
-    $('#exportInfo').textContent = `${Math.round(S.base.w * k)} × ${Math.round(S.base.h * k)} px · full resolution`;
+    $('#exportInfo').textContent = `${Math.round(S.base.w * k)} × ${Math.round(S.base.h * k)} px · ${k === 1 ? 'full resolution' : 'device export limit'}`;
     pop.classList.add('on'); bd.classList.add('on'); layoutSeg($('#fmtSeg'));
     if (shareMode) prepare();
   };
-  bd.onclick = () => { closePop(); resetExport?.(); };
+  bd.onclick = closePop;
   addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
   const doBtn = $('#btnDoExport');
   // Phones open the share sheet only straight after a tap, so the file is rendered as soon as the Export panel
@@ -776,7 +989,7 @@ function bind() {
   const shareMode = isMobile && !!navigator.canShare?.({ files: [new File([''], 'x.jpg', { type: 'image/jpeg' })] });
   $('#exportHint').hidden = !shareMode;
   $('#exportHint').textContent = isIOS ? 'Opens the share sheet. Tap “Save Image” there to add it to Photos.' : 'Opens the share sheet, where you can save or send it.';
-  const resetExport = () => { prepTok++; ready = null; doBtn.disabled = false; doBtn.textContent = 'Save Image'; doBtn.classList.remove('ready'); };
+  const resetExport = () => { clearTimeout(prepTimer); prepTok++; ready = null; doBtn.disabled = false; doBtn.textContent = 'Save Image'; doBtn.classList.remove('ready'); };
   async function prepare() {
     const tok = ++prepTok; ready = null;
     doBtn.disabled = true; doBtn.classList.remove('ready'); doBtn.textContent = 'Preparing…';
@@ -787,7 +1000,12 @@ function bind() {
     } catch (e) { console.warn(e); if (tok === prepTok) { toast('Export failed. Try a smaller size.'); doBtn.textContent = 'Try Again'; } }
     finally { if (tok === prepTok) doBtn.disabled = false; }
   }
-  const settingsChanged = () => { if (!shareMode) return resetExport(); clearTimeout(prepTimer); prepTimer = setTimeout(prepare, 350); };
+  const settingsChanged = () => {
+    resetExport();
+    if (!shareMode) return;
+    doBtn.disabled = true; doBtn.textContent = 'Preparing…';
+    prepTimer = setTimeout(prepare, 350);
+  };
   $('#fmtSeg').addEventListener('click', settingsChanged); $('#quality').addEventListener('input', settingsChanged);
   doBtn.onclick = async () => {
     if (ready) {
@@ -887,7 +1105,7 @@ function bindStageGestures() {
   ['pointerup', 'pointercancel'].forEach(ev => wrap.addEventListener(ev, end));
   wrap.addEventListener('dblclick', e => toggleZoom(e.clientX, e.clientY));
   let wheelEnd;
-  $('#stage').addEventListener('wheel', e => {
+  wrap.addEventListener('wheel', e => {
     if (!S.tex || S.zoom) return;
     e.preventDefault();
     S.scaleMul = clampScale(S.scaleMul * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
@@ -905,14 +1123,20 @@ function syncDistress() {
   const set = (id, v, label) => { const el = $('#d_' + id); if (!el) return; el.value = v; setRangeFill(el); $('#d_' + id + 'Val').textContent = label; };
   $('#htOn').checked = d.htOn;
   $('#htBody').classList.toggle('closed', !d.htOn);
+  $('#htBody').inert = !d.htOn;
   segSelect($('#htStyleSeg'), d.htStyle);
   // screen ruling expressed as lines per inch on a 10-inch-wide print
   set('htSize', htSizeTo(d.htSize), Math.round(1 / d.htSize / 10) + ' lpi');
   set('htAngle', d.htAngle, d.htAngle + '°');
   PCT.forEach(k => set(k, Math.round(d[k] * 100), Math.round(d[k] * 100) + (k === 'wearScale' ? '' : '%')));
   $$('.swatch').forEach(s => s.classList.toggle('on', s.dataset.paper === d.paper));
-  $$('.look').forEach(l => l.classList.toggle('on', l.dataset.key === S.look));
+  $$('.look, #printRailList button').forEach(l => {
+    const selected = l.dataset.key === S.look;
+    l.classList.toggle('on', selected);
+    l.setAttribute('aria-pressed', String(selected));
+  });
   $('#lookAmount').classList.toggle('closed', S.look === 'off' && !isDistressed());
+  syncHud();
 }
 const isDistressed = () => { const d = S.distress; return d.htOn || d.paperAmt || d.mottle || d.wear || d.grit || d.edge || d.misreg; };
 function applyLook(look) {
@@ -927,12 +1151,14 @@ function bindDistress() {
     const b = document.createElement('button');
     b.className = 'look'; b.dataset.key = l.key;
     b.innerHTML = `<div class="look-thumb"><canvas width="1" height="1"></canvas></div><span>${l.label}</span>`;
-    b.onclick = () => applyLook(l);
+    const rail = previewRailItem(l);
+    $('#printRailList').appendChild(rail);
+    b.onclick = rail.onclick = () => applyLook(l);
     looks.appendChild(b);
   });
   $('#papers').innerHTML = Object.entries(PAPERS).map(([k, p]) =>
     `<button class="swatch" data-paper="${k}"><i style="background:rgb(${p.paper.map(v => v * 255 | 0)});--ink:rgb(${p.ink.map(v => v * 255 | 0)})"></i>${p.label}</button>`).join('');
-  const custom = () => { if (S.look !== 'off') S.look = 'custom'; };
+  const custom = () => { S.look = isDistressed() ? 'custom' : 'off'; };
   $$('.swatch').forEach(s => s.onclick = () => { S.distress.paper = s.dataset.paper; custom(); syncDistress(); requestRender(); drawLookThumbs(); });
   $('#htOn').onchange = e => { S.distress.htOn = e.target.checked; custom(); syncDistress(); requestRender(); };
   $$('#htStyleSeg button').forEach(b => b.onclick = () => { S.distress.htStyle = b.dataset.v; custom(); syncDistress(); requestRender(); });
@@ -957,8 +1183,11 @@ function drawLookThumbs() {
       const cv = document.querySelector(`.look[data-key="${l.key}"] canvas`);
       const dp = distressParams({ ...DISTRESS_OFF, ...l.d });
       TR.render(params({ distress: l.key === 'off' ? null : dp, view: viewSq }), SZ, SZ);
-      cv.width = SZ; cv.height = SZ;
-      cv.getContext('2d').drawImage(thumbCanvas, 0, 0);
+      const rail = document.querySelector(`#printRailList [data-key="${l.key}"] canvas`);
+      for (const target of [cv, rail]) {
+        target.width = SZ; target.height = SZ;
+        target.getContext('2d').drawImage(thumbCanvas, 0, 0);
+      }
     }
   }, 80);
 }
@@ -1002,14 +1231,15 @@ async function exportImage() {
   }
   ER.render(params({ compare: false, view: null }), w, h);
   const type = S.format === 'png' ? 'image/png' : 'image/jpeg';
+  const name = `${S.base.name}-mottle.${S.format === 'png' ? 'png' : 'jpg'}`;
   const blob = await new Promise(r => c.toBlob(r, type, S.quality));
   ER.gl.getExtension('WEBGL_lose_context')?.loseContext();
-  const name = `${S.base.name}-mottle.${S.format === 'png' ? 'png' : 'jpg'}`;
+  if (!blob) throw new Error('Image encoding failed');
   // hosted inside a Claude artifact: the sandboxed frame saves through the downloads capability
   if (window.claude?.use) {
     const dl = await window.claude.use('downloads').catch(() => null);
     if (dl) {
-      try { await dl.save({ filename: name, data: blob }); toast(`Saved <b>${name}</b>`); }
+      try { await dl.save({ filename: name, data: blob }); toast(`Saved ${name}`); }
       catch (e) { if (e?.code !== 'declined') toast('Couldn’t save here. Open the app in a browser to export.'); }
       return;
     }
@@ -1020,7 +1250,7 @@ async function exportImage() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  toast(`Saved <b>${name}</b>`);
+  toast(`Saved ${name}`);
 }
 
 // seamless tile resampled to a power-of-two square (needed for mipmapped, repeating sampling in WebGL1)
@@ -1109,6 +1339,6 @@ loadLibrary().then(() => {
 
 const isDev = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !location.search.includes('sw=1');
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  if (isDev) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()));
+  if (isDev) navigator.serviceWorker.getRegistrations().then(rs => rs.filter(r => r.scope === new URL('./', location.href).href).forEach(r => r.unregister()));
   else addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }

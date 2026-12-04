@@ -134,6 +134,7 @@ export function getPreset(key) {
     const p = PRESETS.find(p => p.key === key);
     full.set(key, p.gen ? Promise.resolve(p.gen()).then(c => ({ src: c, w: c.width, h: c.height }))
                        : loadImg(p.file).then(i => ({ src: i, w: i.naturalWidth, h: i.naturalHeight })));
+    full.get(key).catch(() => full.delete(key));
   }
   return full.get(key);
 }
@@ -143,6 +144,7 @@ export function getThumb(key) {
     const p = PRESETS.find(p => p.key === key);
     thumbs.set(key, p.gen ? getPreset(key)
                          : loadImg(p.thumb).then(i => ({ src: i, w: p.size[0], h: p.size[1] })));
+    thumbs.get(key).catch(() => thumbs.delete(key));
   }
   return thumbs.get(key);
 }

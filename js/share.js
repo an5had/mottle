@@ -49,14 +49,22 @@ async function drawCard() {
   ctx.shadowColor = 'rgba(0,0,0,.7)'; ctx.shadowBlur = 80; ctx.shadowOffsetY = 40;
   ctx.fillStyle = '#efe2c6'; rr(ctx, px - 26, py - 26, pw + 52, ph + 52 + 90, 10); ctx.fill();
   ctx.shadowColor = 'transparent';
-  if (after?.width > 1) {
+  const hasProof = $('#hero').classList.contains('ready');
+  if (hasProof) {
     ctx.drawImage(after, px, py, pw, ph);
     ctx.save(); ctx.beginPath(); ctx.rect(px, py, pw * 0.42, ph); ctx.clip(); ctx.drawImage(before, px, py, pw, ph); ctx.restore();
     ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fillRect(px + pw * 0.42 - 2, py, 4, ph);
-  } else { ctx.fillStyle = '#2a2a2d'; ctx.fillRect(px, py, pw, ph); }
+  } else {
+    const sample = await loadImg('demo/colorado.webp');
+    if (sample) {
+      const k = Math.max(pw / sample.naturalWidth, ph / sample.naturalHeight);
+      const w = pw / k, h = ph / k;
+      ctx.drawImage(sample, (sample.naturalWidth - w) / 2, (sample.naturalHeight - h) / 2, w, h, px, py, pw, ph);
+    }
+  }
   ctx.fillStyle = '#17130d'; ctx.font = `500 30px ${F}`; ctx.textBaseline = 'middle';
-  ctx.fillText('before', px + 6, py + ph + 48);
-  ctx.textAlign = 'right'; ctx.fillText('after · foxed paper, archival print', px + pw - 6, py + ph + 48); ctx.textAlign = 'left';
+  ctx.fillText(hasProof ? 'before' : 'Colorado', px + 6, py + ph + 48);
+  ctx.textAlign = 'right'; ctx.fillText(hasProof ? 'after · foxed paper, archival print' : 'Photograph · Carol M. Highsmith', px + pw - 6, py + ph + 48); ctx.textAlign = 'left';
   ctx.restore();
 
   // headline
@@ -102,6 +110,7 @@ export function initShare() {
   $('#share').addEventListener('click', e => { if (e.target.id === 'share') closeShare(); });
   addEventListener('keydown', e => { if (e.key === 'Escape') closeShare(); });
   $('#shStory').onclick = shareStory;
+  if (!isMobile || !canShareFiles()) $('#shStory span').textContent = 'Save Story card';
   $('#shWhatsapp').href = `https://wa.me/?text=${encodeURIComponent(`${TEXT} ${URL_}`)}`;
   $('#shX').href = `https://x.com/intent/post?text=${encodeURIComponent(TEXT)}&url=${encodeURIComponent(URL_)}`;
   $('#shCopy').onclick = async () => {
