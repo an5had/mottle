@@ -333,26 +333,26 @@ function lockups(x, { u, lw, rand, W, H, title, year, id }) {
   const knock = (fn) => { x.save(); x.globalCompositeOperation = 'destination-out'; fn(); x.restore(); };
   return [
     (s, ink) => {                      // title bar: a filled cell with a globe, the title, a hatched tail
-      const h = u * 3.4, L = Math.max(s.w, u * 26), { x0, y0 } = fit(s, L);
+      const h = u * 3.4, L = s.w, { x0, y0 } = fit(s, L);
       x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = lw * 1.6; x.strokeRect(x0, y0, L, h);
       x.fillRect(x0, y0, h, h); knock(() => { x.lineWidth = lw * 1.4; SYM.globe(x, x0 + h / 2, y0 + h / 2, h * .32); });
       x.font = SANSB(u * 1.5); x.textBaseline = 'middle'; x.fillText(`${title} × ${year}`.slice(0, 26), x0 + h + u * .9, y0 + h / 2 + u * .05);
       hatch(x0 + L * .74, y0 + u * .6, L * .26 - u * .6, h - u * 1.2, u * .7); x.textBaseline = 'top';
     },
     (s, ink) => {                      // studio mark: big © title, a mono stack, a row of dots
-      const L = Math.max(s.w, u * 24), { x0, y0 } = fit(s, L);
+      const L = s.w, { x0, y0 } = fit(s, L);
       x.fillStyle = ink; x.strokeStyle = ink; x.font = SANSB(u * 3); x.fillText(`©${title}`.slice(0, 16), x0, y0);
       x.font = mono(u * .95); [pickOf(LOCK_WORDS), `NO.${id} · V2.${(rand() * 9) | 0}`, `[ Y ${year} ]`].forEach((t, i) => x.fillText(t, x0 + u * .2, y0 + u * 3.9 + i * u * 1.3));
       for (let i = 0, px = x0 + u * .4; i < 7; i++) { const r = u * (.55 - Math.abs(i - 3) * .09); x.beginPath(); x.ellipse(px + r, y0 + u * 8.6, r * (i % 3 ? 1 : .55), r * 1.2, 0, 0, 6.29); x.fill(); px += r * 2 + u * .55; }
     },
     (s, ink) => {                      // caution plate: a big number, hazard stripes and a mono caption
-      const L = Math.max(s.w, u * 20), { x0, y0 } = fit(s, L);
+      const L = s.w * .8, { x0, y0 } = fit(s, L);
       x.fillStyle = ink; x.strokeStyle = ink; x.font = SANSB(u * 5); x.fillText(String(1 + (rand() * 98 | 0)).padStart(2, '0'), x0 - u * .3, y0);
       const hy = y0 + u * 5.6; hatch(x0, hy, L, u * 2.4, u * 1.3);
       x.font = mono(u * .9); x.fillText(pickOf(LOCK_WORDS), x0, hy + u * 3);
     },
     (s, ink) => {                      // bracketed sector tag with a tiny barcode
-      const L = Math.max(s.w * .9, u * 18), h = u * 4.4, { x0, y0 } = fit(s, L), k = u * 1.3;
+      const L = s.w * .7, h = u * 4.4, { x0, y0 } = fit(s, L), k = u * 1.3;
       x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = lw * 2; x.beginPath();
       for (const [cx, cy, dx, dy] of [[x0, y0, 1, 1], [x0 + L, y0, -1, 1], [x0, y0 + h, 1, -1], [x0 + L, y0 + h, -1, -1]]) { x.moveTo(cx + dx * k, cy); x.lineTo(cx, cy); x.lineTo(cx, cy + dy * k); }
       x.stroke(); x.font = SANSB(u * 1.9); x.textAlign = 'center'; x.textBaseline = 'middle';
@@ -360,7 +360,7 @@ function lockups(x, { u, lw, rand, W, H, title, year, id }) {
       for (let px = x0, i = 0; px < x0 + L * .45; i++) { const bw = u * (.1 + (rand() * 3 | 0) * .1); if (rand() > .35) x.fillRect(px, y0 - u * 1.6, bw, u * 1); px += bw + u * .1; }
     },
     (s, ink) => {                      // pill tag, an arrow and a sparkle
-      const L = Math.max(s.w, u * 20), h = u * 2.6, { x0, y0 } = fit(s, L), tag = pickOf(LOCK_TAGS);
+      const L = s.w * .85, h = u * 2.6, { x0, y0 } = fit(s, L), tag = pickOf(LOCK_TAGS);
       x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = lw * 1.6; x.font = SANSB(u * 1.25);
       const tw = x.measureText(tag).width + u * 2.2;
       x.beginPath(); x.roundRect(x0, y0, tw, h, h / 2); x.stroke(); x.textBaseline = 'middle'; x.fillText(tag, x0 + u * 1.1, y0 + h / 2 + u * .05);
@@ -439,7 +439,17 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
     const title = ((o.title || '').trim() || (name || 'Mottle').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ')).toUpperCase().slice(0, 16);
     const kit = lockups(x, { u, lw, rand, W, H, title, year: new Date().getFullYear(), id }), order = kit.map((_, i) => i).sort(() => rand() - 0.5);
     const n = look === 'lockup' ? Math.min(kit.length, 2 + Math.round(dens * 4)) : 1 + Math.round(dens * 1.5);
-    for (let i = 0; i < n; i++) { const sl = take(); if (!sl) break; x.save(); kit[order[i]](sl, inkAt(sl.fx, sl.fy)); x.restore(); }
+    // lockups get a coarser grid of their own, quietest cells first; other marks keep out of their space
+    const lc = W > H ? 3 : 2, lr = W > H ? 4 : 6, cells = [];
+    for (let j = 0; j < lr; j++) for (let i = 0; i < lc; i++) {
+      const x0 = i / lc, y0 = j / lr;
+      cells.push({ x: x0 * W + u * 4, y: y0 * H + u * 4, w: W / lc - u * 8, h: H / lr - u * 5, s: meanIn(A, x0, y0, x0 + 1 / lc, y0 + 1 / lr, salAt) + rand() * 0.08, fx: x0 + 0.5 / lc, fy: y0 + 0.5 / lr });
+    }
+    cells.sort((a, b) => a.s - b.s);
+    const used = [];
+    for (let i = 0; i < n && i < cells.length; i++) { const sl = cells[i]; x.save(); kit[order[i]](sl, inkAt(sl.fx, sl.fy)); x.restore(); used.push(sl); }
+    const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    for (let i = slots.length - 1; i >= 0; i--) if (used.some(c => hit(slots[i], c))) slots.splice(i, 1);
     if (look === 'lockup') return c;
   }
   block(take(), [`MOTTLE / SPEC ${id}`, nm, `${srcW || W} × ${srcH || H} PX`, `LUM ${A.meanLum.toFixed(2)} · SAT ${A.meanSat.toFixed(2)}`], true);
