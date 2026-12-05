@@ -1751,23 +1751,29 @@ function dockCard(id, label, icon, val, on) {
 function renderDock() {
   const d = $('#dock'); if (!d) return;
   if (!phone() || !['edit', 'styles'].includes(app.dataset.tab)) { d.replaceChildren(); return; }
-  const keep = d.querySelector('.dock-cards')?.scrollLeft || 0;
   d.replaceChildren();
   const row = cls => { const r = document.createElement('div'); r.className = 'dock-row ' + cls; return r; };
+  const note = text => Object.assign(document.createElement('p'), { className: 'caption dock-ctl', textContent: text });
   if (app.dataset.tab === 'edit') {
+    // tools on the right rail, the chosen tool's control at the bottom
     const t = EDIT_TOOLS.find(t => t.id === dockSel.edit) || EDIT_TOOLS[0];
-    const cards = row('dock-cards');
-    const after = rebuild => { syncEditUI(); editSoon(rebuild ? 0 : 250); if (rebuild) renderDock(); else { const c = d.querySelector(`[data-id="${t.id}"] small`); if (c) c.textContent = (t.show ? t.show() : S.edit[t.id] ? signed(S.edit[t.id]) : ''); } };
-    d.appendChild(t.type === 'action' ? Object.assign(document.createElement('p'), { className: 'caption dock-ctl', textContent: 'Crop, straighten the frame and set the light. Everything else builds on this.' })
-      : dockControl(t, t.get ? t.get() : S.edit[t.id], (v, rebuild) => { if (t.set) t.set(v); else if (t.type === 'range') S.edit[t.id] = v; after(rebuild); }));
+    const valOf = tool => tool.show ? tool.show() : S.edit[tool.id] ? signed(S.edit[tool.id]) : '';
+    const list = $('#editRailList'); list.replaceChildren();
     for (const tool of EDIT_TOOLS) {
-      const val = tool.show ? tool.show() : S.edit[tool.id] ? signed(S.edit[tool.id]) : '';
-      const b = dockCard(tool.id, tool.label, ICON[tool.id], val, tool.id === t.id && tool.type !== 'action');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'rail-item edit-tool' + (tool.id === t.id ? ' on' : ''); b.dataset.id = tool.id;
+      b.innerHTML = `<span class="rt-thumb"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[tool.id]}</svg></span><span class="rt-label"></span><small class="rt-val"></small>`;
+      b.querySelector('.rt-label').textContent = tool.label; b.querySelector('.rt-val').textContent = valOf(tool);
       b.onclick = () => { if (tool.type === 'action') { tool.run(); syncEditUI(); editSoon(0); } else dockSel.edit = tool.id; renderDock(); };
-      cards.appendChild(b);
+      list.appendChild(b);
     }
-    d.appendChild(cards);
+    d.appendChild(t.type === 'action' ? note('Pick a tool on the right.')
+      : dockControl(t, t.get ? t.get() : S.edit[t.id], (v, rebuild) => {
+        if (t.set) t.set(v); else if (t.type === 'range') S.edit[t.id] = v;
+        syncEditUI(); editSoon(rebuild ? 0 : 250);
+        if (rebuild) renderDock(); else { const c = list.querySelector(`[data-id="${t.id}"] .rt-val`); if (c) c.textContent = valOf(t); }
+      }));
   } else {
+    // styles stay on their rail; the one being edited shows its settings here
     const layer = editLayer();
     if (layer) {
       const def = styleDef(layer.key), o = styleOpts[def.key];
@@ -1776,7 +1782,8 @@ function renderDock() {
       const pills = row('dock-props');
       props.forEach(c => { const b = document.createElement('button'); b.type = 'button'; b.textContent = c.label; b.classList.toggle('on', c === p);
         b.onclick = () => { dockSel.styles = c.id; renderDock(); }; pills.appendChild(b); });
-      d.appendChild(pills);
+      const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'pill-remove'; rm.textContent = `Remove ${def.label}`;
+      rm.onclick = () => removeStyle(def.key); pills.appendChild(rm);
       const value = p.id === 'opacity' ? Math.round(layer.opacity * 100) : o[p.id];
       d.appendChild(dockControl({ ...p, pct: p.type === 'range' }, value, (v, rebuild) => {
         if (p.id === 'opacity') { layer.opacity = v / 100; composeSoon(); return; }
@@ -1784,22 +1791,11 @@ function renderDock() {
         rebuildStyle(def.key, p.type === 'range' ? 220 : p.type === 'text' ? 450 : 0);
         if (rebuild) renderStyleControls();
       }));
-    } else d.appendChild(Object.assign(document.createElement('p'), { className: 'caption dock-ctl', textContent: 'Pick a style. Tap another to stack them, tap one again to shuffle.' }));
-    const cards = row('dock-cards');
-    [{ key: 'off', label: 'None' }, ...STYLES].forEach(s => {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'dock-card thumb style-card'; b.dataset.key = s.key;
-      b.innerHTML = `<span class="dc-thumb">${s.key === 'off' ? `<span class="style-off">${OFF_SVG}</span>` : styleThumbURL[s.key] ? `<img src="${styleThumbURL[s.key]}" alt="" draggable="false">` : ''}</span><span></span>`;
-      b.querySelector('span:last-child').textContent = s.key === 'vision' ? 'Vision' : s.key === 'micro' ? 'Micro' : s.label;
-      b.onclick = () => pickStyle(s.key);
-      cards.appendChild(b);
-    });
-    if (layer) { const sh = dockCard('shuffle', 'Shuffle', '<path d="M4 7h3.5c2 0 3 1 4.2 2.8l1.6 2.4C14.5 14 15.5 17 18 17h2M4 17h3.5c1.3 0 2.2-.5 3-1.4M14 7.6c.8-.4 1.8-.6 4-.6h2M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5"/>', '', false);
-      sh.onclick = shuffleStyle; cards.appendChild(sh);
-      const rm = dockCard('remove', 'Remove', '<path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13"/>', '', false); rm.onclick = () => removeStyle(layer.key); cards.appendChild(rm); }
-    d.appendChild(cards);
-    markStyles();
+      d.appendChild(pills);                              // like Looks: the control on top, its settings underneath
+    } else d.appendChild(note('Pick a style on the right. Tap another to stack them, tap one again to shuffle.'));
   }
-  const cards = d.querySelector('.dock-cards'); if (cards) cards.scrollLeft = keep;
+  // rails sit above the panel, the way they sit above the Looks controls
+  requestAnimationFrame(() => app.style.setProperty('--dock-h', d.offsetHeight + 'px'));
 }
 addEventListener('resize', () => renderDock());
 
