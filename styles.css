@@ -989,3 +989,19 @@ html.standalone .ob { position: absolute; }
 }
 .style-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .style-actions .btn { margin: 0 !important; }
+
+/* blend lives inside Texture: an entry on the rail and the pane, a way back from the modes */
+.blend-entry b { display: block; font-weight: 500; font-size: .6875rem; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 64px; margin: 0 auto; }
+.desktop-links { display: flex; justify-content: space-between; gap: 8px; }
+.desktop-links .desktop-texture-settings { margin: 8px 2px; }
+@media (max-width: 820px) {
+  .tex-rail .back-entry { min-height: 40px; margin: 4px 4px 0; display: flex; align-items: center; justify-content: center; gap: 2px; }
+  .tex-rail .back-entry svg { width: 16px; height: 16px; }
+  .tex-rail .blend-entry { min-height: 48px; margin-bottom: 6px; }
+}
+/* edit tab */
+.app[data-tab="edit"] .hud { display: none; }
+.edit-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 4px; }
+.edit-tools .btn { margin: 0; }
+[data-pane="edit"] .section-head { margin-top: 16px; }
+[data-pane="edit"] .section-head:first-child { margin-top: 0; }

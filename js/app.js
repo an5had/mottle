@@ -210,7 +210,9 @@ async function loadPhoto(file, token = ++photoToken) {
   try {
     const { src, w, h } = await decode(file);
     if (token !== photoToken) { src.close?.(); return; }
-    setPhoto(src, w, h, (file.name || 'photo').replace(/\.[^.]+$/, ''));
+    if (S.orig && S.orig.src !== S.base?.src) S.orig.src.close?.();
+    S.orig = { src, w, h, name: (file.name || 'photo').replace(/\.[^.]+$/, '') }; resetEditState();
+    setPhoto(src, w, h, S.orig.name);
   } catch { if (token === photoToken) toast('Couldn’t open this photo. Try a JPEG, PNG or WebP.'); }
 }
 async function loadDemo() {
@@ -221,13 +223,13 @@ async function loadDemo() {
   catch { if (token === photoToken) toast('Sample unavailable. Try again when online.'); }
   finally { btn.disabled = false; }
 }
-function setPhoto(src, w, h, name) {
+function setPhoto(src, w, h, name, editing = false) {
   S.zoom = null; $('#zoomBadge').classList.remove('on');
   const prev = downscale(src, w, h, Math.min(isMobile ? 2048 : 2560, R.maxSize));
   R.setBase(prev, w, h);
   const small = downscale(src, w, h, isMobile ? 768 : 1024);
   TR.setBase(small, w, h);
-  S.base?.src.close?.();
+  if (S.base && S.base.src !== S.orig?.src) S.base.src.close?.();
   S.base = { src, w, h, prev, name };
   ++texSugToken; trLock = false; S.recs = null; $('#sugTexWrap').hidden = true; buildRail();
   $('#btnCompare').disabled = $('#btnExport').disabled = false;
@@ -238,7 +240,7 @@ function setPhoto(src, w, h, name) {
   S.base.stats.warmth = warm / (d64.length / 4);
   S.base.thumbW = small.width; S.base.thumbH = small.height;
   app.dataset.state = S.tex ? 'ready' : 'photo';
-  if (!S.tex) { switchTab('texture'); toast('Now pick a texture'); }
+  if (!S.tex && !editing) { switchTab('texture'); toast('Now pick a texture'); }
   requestRender();
   refreshAnalysis(true);
   rebuildAllStyles();
@@ -984,6 +986,7 @@ function syncHud() {
 
   const selection = looking ? (LOOKS.find(l => l.key === S.look)?.label || 'Custom') : modeByKey(S.mode).label;
   $('#hudModeName').textContent = selection;
+  $('#railBlendName').textContent = $('#paneBlendName').textContent = modeByKey(S.mode).label;
   $('#sheetSelection').textContent = app.dataset.tab === 'adjust' ? (S.tex?.name || '')
     : app.dataset.tab === 'styles' ? styleSelection() : selection;
 }
@@ -1027,11 +1030,11 @@ function layoutSeg(seg) {
   th.style.transform = `translateX(${on.offsetLeft - 2}px)`;
 }
 
-const TAB_TITLES = { texture: 'Texture', blend: 'Blend', distress: 'Looks', styles: 'Styles', adjust: 'Texture Settings' };
+const TAB_TITLES = { edit: 'Edit', texture: 'Texture', blend: 'Blend', distress: 'Looks', styles: 'Styles', adjust: 'Texture Settings' };
 // Phone browsing uses a right-hand rail. Detailed settings use the bottom sheet.
 const phone = () => matchMedia('(max-width: 820px)').matches;
 const railMode = () => phone() && (app.dataset.tab === 'texture' || (['blend', 'distress', 'styles'].includes(app.dataset.tab) && !app.classList.contains('rail-settings')));
-const selectedTool = () => app.dataset.tab === 'adjust' ? 'texture' : app.dataset.tab;
+const selectedTool = () => ['adjust', 'blend'].includes(app.dataset.tab) ? 'texture' : app.dataset.tab;
 const toolsOpen = () => !app.classList.contains('full');
 function setSheet(open) {
   if (railMode()) { app.classList.add('sheet-collapsed'); app.classList.toggle('rail-open', open); }
@@ -1185,7 +1188,9 @@ function bind() {
     $('#returnRail').focus({ preventScroll: true });
   };
   $('#desktopTextureSettings').onclick = () => switchTab('adjust');
-  $('#desktopTextureBack').onclick = () => switchTab('texture');
+  $('#desktopTextureBack').onclick = $('#desktopBlendBack').onclick = $('#blendBack').onclick = () => switchTab('texture');
+  $('#desktopBlend').onclick = $('#textureBlend').onclick = () => switchTab('blend');
+  bindEdit();
   $('#blendSettings').onclick = $('#printSettings').onclick = () => {
     app.classList.add('rail-settings');
     $('#sheetTitle').textContent = app.dataset.tab === 'blend' ? 'Blend Settings' : 'Look Settings';
@@ -1594,6 +1599,56 @@ async function buildHero() {
     if (matchMedia('(hover: hover)').matches) fig.addEventListener('mousemove', e => { if (!fig.onpointermove) move(e); });
   } catch (e) { console.warn('hero unavailable', e); fig.hidden = true; }
 }
+// ---------------- edit: crop and basic edits, baked into the photo that textures, looks and styles build on ----------------
+const EDIT0 = { aspect: 'orig', rot: 0, flip: false, zoom: 0, panx: 0, pany: 0, exp: 0, con: 0, sat: 0, warm: 0 };
+S.edit = { ...EDIT0 };
+const EDIT_SLIDERS = ['zoom', 'panx', 'pany', 'exp', 'con', 'sat', 'warm'];
+function syncEditUI() {
+  EDIT_SLIDERS.forEach(k => { const i = $('#e_' + k); i.value = S.edit[k]; $('#e_' + k + 'Val').textContent = S.edit[k]; setRangeFill(i); });
+  $$('#cropAspect button').forEach(b => { const on = b.dataset.v === String(S.edit.aspect); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+  $('#cropFlip').classList.toggle('on', S.edit.flip);
+}
+function resetEditState() { S.edit = { ...EDIT0 }; clearTimeout(editTimer); syncEditUI(); }
+let editTimer = 0;
+function editSoon(delay = 250) { clearTimeout(editTimer); editTimer = setTimeout(applyEdit, delay); }
+function bindEdit() {
+  EDIT_SLIDERS.forEach(k => $('#e_' + k).addEventListener('input', e => { S.edit[k] = +e.target.value; $('#e_' + k + 'Val').textContent = e.target.value; setRangeFill(e.target); editSoon(); }));
+  $$('#cropAspect button').forEach(b => b.onclick = () => { S.edit.aspect = b.dataset.v === 'orig' ? 'orig' : +b.dataset.v; S.edit.panx = S.edit.pany = 0; syncEditUI(); editSoon(0); });
+  $('#cropRotate').onclick = () => { S.edit.rot = (S.edit.rot + 90) % 360; editSoon(0); };
+  $('#cropFlip').onclick = () => { S.edit.flip = !S.edit.flip; syncEditUI(); editSoon(0); };
+  $('#editReset').onclick = () => { resetEditState(); editSoon(0); };
+  syncEditUI();
+}
+function applyEdit() {
+  const o = S.orig; if (!o) { toast('Add a photo first'); return; }
+  const e = S.edit, side = e.rot % 180 ? [o.h, o.w] : [o.w, o.h];
+  const plain = e.aspect === 'orig' && !e.rot && !e.flip && !e.zoom && !e.exp && !e.con && !e.sat && !e.warm;
+  if (plain) { if (S.base.src !== o.src) setPhoto(o.src, o.w, o.h, o.name, true); return; }
+  // crop rectangle in the rotated frame: largest box of the chosen ratio, zoomed in, then moved
+  const [RW, RH] = side, ratio = e.aspect === 'orig' ? RW / RH : e.aspect;
+  let cw = RW, ch = RW / ratio; if (ch > RH) { ch = RH; cw = RH * ratio; }
+  const z = 1 - e.zoom / 100 * 0.7; cw *= z; ch *= z;
+  const cx = RW / 2 + e.panx / 100 * (RW - cw) / 2, cy = RH / 2 + e.pany / 100 * (RH - ch) / 2;
+  const k = Math.min(1, 4096 / Math.max(cw, ch)), W = Math.round(cw * k), H = Math.round(ch * k);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high';
+  x.scale(k, k); x.translate(-(cx - cw / 2), -(cy - ch / 2));
+  x.translate(RW / 2, RH / 2); x.rotate(e.rot * Math.PI / 180); if (e.flip) x.scale(-1, 1);
+  x.drawImage(o.src, -o.w / 2, -o.h / 2);
+  if (e.exp || e.con || e.sat || e.warm) {
+    const img = x.getImageData(0, 0, W, H), d = img.data, ex = 2 ** (e.exp / 100), ct = 1 + e.con / 100, wm = e.warm / 100 * 0.12, sa = 1 + e.sat / 100;
+    const lut = m => Uint8ClampedArray.from({ length: 256 }, (_, v) => ((((v / 255) * ex * m - 0.5) * ct + 0.5) * 255));
+    const LR = lut(1 + wm), LG = lut(1), LB = lut(1 - wm);
+    for (let p = 0; p < d.length; p += 4) {
+      let r = LR[d[p]], g = LG[d[p + 1]], b = LB[d[p + 2]];
+      if (sa !== 1) { const l = 0.3 * r + 0.59 * g + 0.11 * b; r = l + (r - l) * sa; g = l + (g - l) * sa; b = l + (b - l) * sa; }
+      d[p] = r; d[p + 1] = g; d[p + 2] = b;
+    }
+    x.putImageData(img, 0, 0);
+  }
+  setPhoto(c, W, H, o.name, true);
+}
+
 buildModeGrid();
 buildSources();
 loadMyTextures();
@@ -1615,3 +1670,4 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   if (isDev) navigator.serviceWorker.getRegistrations().then(rs => rs.filter(r => r.scope === new URL('./', location.href).href).forEach(r => r.unregister()));
   else addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
+

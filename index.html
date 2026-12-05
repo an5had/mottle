@@ -79,9 +79,11 @@
 
     <aside class="tex-rail" id="texRail" aria-label="Textures">
       <div class="rail-list" id="railList"></div>
+      <button class="settings-entry blend-entry" id="textureBlend" aria-label="Blend mode" title="Blend mode"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="12" r="5.5"/><circle cx="15" cy="12" r="5.5"/></svg><span>Blend<br><b id="railBlendName">Overlay</b></span></button>
       <button class="settings-entry" id="textureSettings" aria-label="Texture Settings" aria-controls="inspector" title="Texture Settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h5m4 0h7M4 16h9m4 0h3"/><path d="M9 5.5v5m8 3v5"/></svg><span>Texture<br>Settings</span></button>
     </aside>
     <aside class="tex-rail blend-rail" id="blendRail" aria-label="Blend modes">
+      <button class="settings-entry back-entry" id="blendBack" aria-label="Back to textures"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg><span>Textures</span></button>
       <div class="rail-list" id="blendRailList">
         <section class="blend-suggestions" id="blendSuggestions" aria-labelledby="blendSuggestionsTitle" hidden>
           <h3 id="blendSuggestionsTitle">Mottle suggests</h3>
@@ -138,8 +140,8 @@
     </div>
     <div class="segmented tabs" id="tabs" role="tablist">
       <span class="seg-thumb"></span>
+      <button role="tab" data-tab="edit">Edit</button>
       <button role="tab" data-tab="texture" class="on">Texture</button>
-      <button role="tab" data-tab="blend">Blend</button>
       <button role="tab" data-tab="distress">Looks</button>
       <button role="tab" data-tab="styles">Styles</button>
     </div>
@@ -147,7 +149,7 @@
     <div class="panes">
       <!-- TEXTURE -->
       <section class="pane on" data-pane="texture">
-        <button class="link desktop-texture-settings" id="desktopTextureSettings">Texture Settings</button>
+        <div class="desktop-links"><button class="link desktop-texture-settings" id="desktopBlend">Blend · <span id="paneBlendName">Overlay</span></button><button class="link desktop-texture-settings" id="desktopTextureSettings">Texture Settings</button></div>
         <div id="sugTexWrap" hidden>
           <div class="section-head"><h3><img class="h-mark" src="icons/icon.svg" alt="">Suggested for this photo</h3><button class="link" id="sugMore">More ideas</button></div>
           <p class="sug-desc" id="sugDesc"></p>
@@ -171,6 +173,7 @@
 
       <!-- BLEND -->
       <section class="pane settings-pane" data-pane="blend">
+        <button class="link desktop-texture-settings" id="desktopBlendBack">Back to textures</button>
         <label class="row-toggle">
           <div>
             <div class="row-title">Neutralize texture</div>
@@ -252,6 +255,35 @@
         <p class="caption">Paper is a real aged-paper scan; ink loss and grit are driven by a scanned stucco surface.</p>
       </section>
 
+
+      <!-- EDIT: crop and basic edits, baked into the photo everything else builds on -->
+      <section class="pane settings-pane" data-pane="edit">
+        <div class="section-head"><h3>Crop</h3></div>
+        <div class="chips" id="cropAspect" role="radiogroup" aria-label="Aspect ratio">
+          <button type="button" data-v="orig" class="on">Original</button><button type="button" data-v="1">Square</button><button type="button" data-v="0.8">4:5</button>
+          <button type="button" data-v="1.5">3:2</button><button type="button" data-v="1.7778">16:9</button><button type="button" data-v="0.5625">9:16</button>
+        </div>
+        <div class="edit-tools">
+          <button class="btn ghost" type="button" id="cropRotate">Rotate 90°</button>
+          <button class="btn ghost" type="button" id="cropFlip">Flip</button>
+        </div>
+        <div class="control"><div class="control-head"><label for="e_zoom">Zoom</label><output id="e_zoomVal">0</output></div>
+          <input type="range" id="e_zoom" min="0" max="100" value="0"></div>
+        <div class="control"><div class="control-head"><label for="e_panx">Move across</label><output id="e_panxVal">0</output></div>
+          <input type="range" id="e_panx" min="-100" max="100" value="0" class="centered"></div>
+        <div class="control"><div class="control-head"><label for="e_pany">Move up/down</label><output id="e_panyVal">0</output></div>
+          <input type="range" id="e_pany" min="-100" max="100" value="0" class="centered"></div>
+        <div class="section-head"><h3>Adjust</h3></div>
+          <div class="control"><div class="control-head"><label for="e_exp">Exposure</label><output id="e_expVal">0</output></div>
+            <input type="range" id="e_exp" min="-100" max="100" value="0" class="centered"></div>
+          <div class="control"><div class="control-head"><label for="e_con">Contrast</label><output id="e_conVal">0</output></div>
+            <input type="range" id="e_con" min="-100" max="100" value="0" class="centered"></div>
+          <div class="control"><div class="control-head"><label for="e_sat">Saturation</label><output id="e_satVal">0</output></div>
+            <input type="range" id="e_sat" min="-100" max="100" value="0" class="centered"></div>
+          <div class="control"><div class="control-head"><label for="e_warm">Warmth</label><output id="e_warmVal">0</output></div>
+            <input type="range" id="e_warm" min="-100" max="100" value="0" class="centered"></div>
+        <button class="btn ghost wide" id="editReset" type="button">Reset Edits</button>
+      </section>
       <!-- ADJUST -->
       <section class="pane settings-pane" data-pane="adjust">
         <button class="link desktop-texture-settings" id="desktopTextureBack">Back to textures</button>
@@ -304,16 +336,13 @@
   </aside>
 
   <nav class="tabbar glass" id="tabbar" aria-label="Tools">
+    <button data-tab="edit">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3v12.5A1.5 1.5 0 0 0 8.5 17H21"/><path d="M3 7h12.5A1.5 1.5 0 0 1 17 8.5V21"/></svg><span>Edit</span></button>
     <button data-tab="texture" class="on">
       <svg aria-hidden="true" viewBox="0 0 24 24">
         <rect class="texture-face" x="3.5" y="3.5" width="17" height="17" rx="3"/>
         <path class="texture-grain" d="M7 10c2.5-3.5 5.5 1 10-2M7 14c3.5-3 5.5 1 10-2M7 18c4-2.8 6 .3 10-2.5"/>
       </svg><span>Texture</span></button>
-    <button data-tab="blend">
-      <svg aria-hidden="true" viewBox="0 0 24 24">
-        <circle cx="8" cy="12" r="6"/><circle cx="16" cy="12" r="6"/>
-        <path class="blend-overlap" d="M12 7.53a6 6 0 0 1 0 8.94 6 6 0 0 1 0-8.94Z" fill="currentColor" fill-opacity=".36" stroke="none"/>
-      </svg><span>Blend</span></button>
     <button data-tab="distress">
       <svg aria-hidden="true" viewBox="0 0 24 24">
         <g fill="currentColor" stroke="none">
