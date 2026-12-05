@@ -4,7 +4,8 @@ import { PRESETS, LIBRARY, loadLibrary, getPreset, getThumb, getPaperStock } fro
 import { stats, suggest } from './analyze.js';
 import { initWelcome } from './welcome.js';
 import { initShare } from './share.js';
-import { STYLES, styleDefaults, renderStyle, analysePhoto } from './styles.js';
+import { initLayouts, LAYOUT_SOURCE_SIZE } from './layouts.js';
+import { STYLES, styleDefaults, renderStyle, analysePhoto, visionLabelFields } from './styles.js';
 import { detectObjects, detectorReady } from './detect.js';
 import { photoProfile, textureProfile, scoreTexture, recommend, describePhoto, notePicked } from './recommend.js';
 
@@ -239,8 +240,8 @@ function setPhoto(src, w, h, name, editing = false) {
   let warm = 0; for (let i = 0; i < d64.length; i += 4) warm += (d64[i] - d64[i + 2]) / 255;
   S.base.stats.warmth = warm / (d64.length / 4);
   S.base.thumbW = small.width; S.base.thumbH = small.height;
+  if (!editing) switchTab('edit');
   app.dataset.state = S.tex ? 'ready' : 'photo';
-  if (!S.tex && !editing) { switchTab('texture'); toast('Now pick a texture'); }
   requestRender();
   refreshAnalysis(true);
   rebuildAllStyles();
@@ -436,12 +437,12 @@ S.styleComp = null;
 const STACK = ['vision', 'hyperbloom', 'blotch', 'micro'];            // bottom to top
 const activeStyles = () => STACK.filter(k => S.styles[k]).map(k => S.styles[k]);
 let styleEdit = null, stackHint = false;
+const inactiveStyles = new Map();
 const styleOpts = Object.fromEntries(STYLES.map(s => [s.key, styleDefaults(s.key)]));
 const styleDef = key => STYLES.find(s => s.key === key);
 const editLayer = () => S.styles[styleEdit] || null;
 const styleSelection = () => activeStyles().map(l => styleDef(l.key).label).join(' + ');
 const OFF_SVG = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="m6 18 12-12"/></svg>';
-const SHUFFLE_SVG = '<svg viewBox="0 0 24 24"><path d="M4 7h3.5c2 0 3 1 4.2 2.8l1.6 2.4C14.5 14 15.5 17 18 17h2M4 17h3.5c1.3 0 2.2-.5 3-1.4M14 7.6c.8-.4 1.8-.6 4-.6h2M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5"/></svg>';
 const COMP = { screen: 'screen', multiply: 'multiply', overlay: 'overlay', softlight: 'soft-light', lighten: 'lighten', darken: 'darken' };
 
 function buildStylesUI() {
@@ -460,9 +461,6 @@ function buildStylesUI() {
     r.onclick = () => pickStyle(s.key);
     rail.appendChild(r);
   });
-  rail.insertAdjacentHTML('beforeend', `<button class="rail-item rail-add" id="styleRailShuffle" aria-label="Shuffle the style"><span class="rt-thumb">${SHUFFLE_SVG}</span><span class="rt-label">Shuffle</span></button>`);
-  $('#styleRailShuffle').onclick = shuffleStyle;
-  $('#styleShuffle').onclick = shuffleStyle;
   $('#styleSettings').onclick = () => {
     if (!editLayer()) { toast('Pick a style first'); return; }
     app.classList.add('rail-settings'); $('#sheetTitle').textContent = 'Style Settings'; setSheet(true);
@@ -476,35 +474,43 @@ function markStyles() {
     const k = b.dataset.key, on = k === 'off' ? !activeStyles().length : !!S.styles[k];
     b.classList.toggle('on', on); b.classList.toggle('edit', k === styleEdit && on); b.setAttribute('aria-pressed', String(on));
   });
-  $('#styleShuffle').disabled = !editLayer();
-  $('#styleRailShuffle').hidden = !editLayer();
   if (app.dataset.tab === 'styles') $('#sheetSelection').textContent = styleSelection();
 }
+function rememberStyle(layer) {
+  inactiveStyles.set(layer.key, { ...layer, canvas: null });
+}
+
 function clearStyles() {
+  activeStyles().forEach(rememberStyle);
   S.styles = {}; styleEdit = null; S.styleComp = null; ++styleTok;
   R.clearStyle(); if (LR) { LR.clearStyle(); LR.styleFor = null; }
   markStyles(); renderStyleControls(); requestRender();
 }
-// tap a style: add it on top of the others; tap an added one to edit it; tap the one you're editing to shuffle
 function pickStyle(key) {
   if (key === 'off') { if (activeStyles().length) clearStyles(); return; }
   if (!S.base) { toast('Add a photo first. Styles are built from it.'); return; }
+  if (S.styles[key]) { removeStyle(key); return; }
+
   const def = styleDef(key);
-  if (!S.styles[key]) {
-    S.styles[key] = { key, seed: (Math.random() * 1e9) | 0, opacity: def.opacity, mode: def.mode, canvas: null };
-    styleEdit = key; markStyles(); renderStyleControls(); rebuildStyle(key, 0);
-    if (!stackHint && activeStyles().length === 1) { stackHint = true; toast(`${def.label} added · tap another style to stack it`); }
-    else toast(activeStyles().length > 1 ? styleSelection() : `${def.label} · tap again to shuffle`);
-    return;
-  }
-  if (styleEdit !== key) { styleEdit = key; markStyles(); renderStyleControls(); return; }
-  shuffleStyle();
+  S.styles[key] = inactiveStyles.get(key) || {
+    key, seed: (Math.random() * 1e9) | 0, opacity: def.opacity, mode: def.mode, canvas: null,
+  };
+  inactiveStyles.delete(key);
+  styleEdit = key;
+  markStyles(); renderStyleControls(); rebuildStyle(key, 0);
+  if (!stackHint && activeStyles().length === 1) {
+    stackHint = true;
+    toast(`${def.label} added · tap the tile again to turn it off`);
+  } else toast(styleSelection());
 }
 function shuffleStyle() { const l = editLayer(); if (!l) return; l.seed++; rebuildStyle(l.key, 0); }
 function removeStyle(key) {
+  const layer = S.styles[key];
+  if (!layer) return;
+  rememberStyle(layer);
   delete S.styles[key];
   if (!activeStyles().length) { clearStyles(); return; }
-  styleEdit = activeStyles().at(-1).key;
+  if (styleEdit === key) styleEdit = activeStyles().at(-1).key;
   markStyles(); renderStyleControls(); composeStyles();
 }
 
@@ -512,9 +518,16 @@ function removeStyle(key) {
 function renderStyleControls() {
   const host = $('#styleControls'); host.replaceChildren();
   const layer = editLayer();
-  if (!layer) { host.innerHTML = '<p class="caption">Pick a style, then another to stack them. Each is built from your photo, on this device, and sits under your texture.</p>'; if (app.dataset.tab === 'styles') renderDock(); return; }
+  if (!layer) { host.innerHTML = '<p class="caption">Tap a style to add it. Tap it again to turn it off. Styles stack below your texture.</p>'; if (app.dataset.tab === 'styles') renderDock(); return; }
   const def = styleDef(layer.key), o = styleOpts[def.key];
   const el = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
+  const actions = el('<div class="style-actions"><button class="btn ghost" type="button"></button><button class="btn ghost" type="button">Remove</button></div>');
+  const [rerun, remove] = actions.querySelectorAll('button');
+  rerun.textContent = def.key === 'vision' ? 'Recheck' : 'Shuffle';
+  rerun.onclick = def.key === 'vision' ? recheckVision : shuffleStyle;
+  if (def.key === 'vision') rerun.dataset.visionRecheck = '';
+  remove.onclick = () => removeStyle(def.key);
+  host.appendChild(actions);
   const n = activeStyles().length;
   host.appendChild(el(`<p class="caption style-blurb"></p>`)).textContent = (n > 1 ? `Editing ${def.label} · ${n} styles stacked. ` : '') + def.blurb;
   const range = (id, label, value, oninput, def0) => {
@@ -527,7 +540,10 @@ function renderStyleControls() {
   };
   range('opacity', 'Intensity', Math.round(layer.opacity * 100), v => { layer.opacity = v / 100; composeSoon(); }, Math.round(def.opacity * 100));
   for (const ctl of def.controls) {
-    if (ctl.type === 'range') range(ctl.id, ctl.label, o[ctl.id], v => { o[ctl.id] = v; rebuildStyle(def.key, 220); }, ctl.def);
+    if (ctl.type === 'range') {
+      range(ctl.id, ctl.label, o[ctl.id], v => { o[ctl.id] = v; rebuildStyle(def.key, 160); }, ctl.def);
+      $('#st_' + ctl.id).addEventListener('change', () => rebuildStyle(def.key, 0));
+    }
     if (ctl.type === 'chips') {
       const c = el(`<div class="control"><div class="control-head"><label></label></div><div class="chips" role="radiogroup"></div></div>`);
       c.querySelector('label').textContent = ctl.label;
@@ -547,6 +563,7 @@ function renderStyleControls() {
       input.onchange = () => { o[ctl.id] = input.checked; rebuildStyle(def.key, 0); };
       host.appendChild(c);
     }
+    if (ctl.type === 'labels') host.appendChild(el('<div class="vision-label-fields"></div>'));
     if (ctl.type === 'text') {
       const c = el(`<div class="control"><div class="control-head"><label for="st_${ctl.id}"></label></div><input type="text" class="text-field" id="st_${ctl.id}" maxlength="160" autocomplete="off" spellcheck="false"></div>`);
       c.querySelector('label').textContent = ctl.label;
@@ -555,24 +572,93 @@ function renderStyleControls() {
       host.appendChild(c);
     }
   }
-  const row = el(`<div class="style-actions"><button class="btn ghost" type="button"></button><button class="btn ghost" type="button"></button></div>`);
-  const [reset, remove] = row.querySelectorAll('button');
-  reset.textContent = 'Reset'; remove.textContent = `Remove ${def.label}`;
+  const reset = el('<button class="btn ghost wide" type="button">Reset Style</button>');
   reset.onclick = () => { styleOpts[def.key] = styleDefaults(def.key); layer.opacity = def.opacity; renderStyleControls(); rebuildStyle(def.key, 0); };
-  remove.onclick = () => removeStyle(def.key);
-  host.appendChild(row);
+  host.appendChild(reset);
+  if (def.key === 'vision') { syncVisionLabelFields(); syncVisionRecheck(); }
   if (app.dataset.tab === 'styles') renderDock();
 }
 
 let styleTok = 0, detectorToast = false, composeRaf = 0;
 const styleTimers = {};
 function rebuildStyle(key, delay = 150) { clearTimeout(styleTimers[key]); styleTimers[key] = setTimeout(() => buildStyle(key), delay); }
-async function visionDetections(base) {
-  if (base.detections) return base.detections;
+function syncVisionRecheck() {
+  const busy = Boolean(S.base?.detectionTask);
+  for (const button of $$('[data-vision-recheck], [data-action="recheck"]')) button.disabled = busy;
+}
+
+function syncVisionLabelFields() {
+  const photo = S.base;
+  const opts = styleOpts.vision;
+  const fields = photo?.analysis && photo.detections
+    ? visionLabelFields(photo.p1024, photo.analysis, photo.detections, opts.look)
+    : [];
+  const signature = JSON.stringify(fields.map(({ id, label, auto }) => [id, label, auto]));
+  for (const host of $$('.vision-label-fields')) {
+    if (host.dataset.fields !== signature) {
+      host.dataset.fields = signature;
+      const hint = document.createElement('p');
+      hint.className = 'caption';
+      hint.textContent = fields.length ? 'Leave a name blank to use Auto.' : 'Checking for labels…';
+      host.replaceChildren(hint);
+      for (const field of fields) {
+        const row = document.createElement('label');
+        row.className = 'vision-label-field';
+        const title = document.createElement('span');
+        title.textContent = field.label;
+        const input = document.createElement('input');
+        input.type = 'text'; input.className = 'text-field'; input.maxLength = 40;
+        input.dataset.labelKey = field.id;
+        input.placeholder = field.auto;
+        input.addEventListener('input', () => {
+          const labels = styleOpts.vision.labels ||= {};
+          if (input.value.trim()) labels[field.id] = input.value;
+          else delete labels[field.id];
+          syncVisionLabelFields();
+          rebuildStyle('vision', 350);
+        });
+        input.addEventListener('change', () => rebuildStyle('vision', 0));
+        row.append(title, input);
+        host.append(row);
+      }
+    }
+    for (const input of host.querySelectorAll('[data-label-key]')) {
+      if (input !== document.activeElement) input.value = opts.labels?.[input.dataset.labelKey] || '';
+    }
+  }
+}
+
+async function visionDetections(base, recheck = false) {
+  if (base.detectionTask) return base.detectionTask;
+  if (base.detections && !recheck) return base.detections;
   if (!detectorReady() && !detectorToast) { detectorToast = true; toast('Loading the on-device detector · one time, about 5 MB'); }
-  try { base.detections = await detectObjects(base.p1024); }
-  catch (e) { console.warn(e); base.detections = []; toast('Detector unavailable · using a quick contrast check'); }
-  return base.detections;
+  base.detectionTask = detectObjects(base.p1024, recheck).then(detections => {
+    base.detections = detections;
+    base.detectionFailed = false;
+    return detections;
+  }).catch(error => {
+    console.warn(error);
+    base.detectionFailed = true;
+    if (S.base === base) toast(base.detections?.length ? 'Recheck failed. Keeping the previous labels.' : 'Detector unavailable · using a quick contrast check');
+    return base.detections ||= [];
+  }).finally(() => {
+    base.detectionTask = null;
+    if (S.base === base) { syncVisionRecheck(); syncVisionLabelFields(); }
+  });
+  syncVisionRecheck();
+  return base.detectionTask;
+}
+
+async function recheckVision() {
+  const base = S.base;
+  if (!base || !S.styles.vision || base.detectionTask) return;
+  base.p1024 ||= downscale(base.src, base.w, base.h, 1024);
+  base.analysis ||= analysePhoto(base.p1024);
+  toast('Checking Vision again…');
+  await visionDetections(base, true);
+  if (base !== S.base || !S.styles.vision) return;
+  rebuildStyle('vision', 0);
+  if (!base.detectionFailed) toast('Vision rechecked');
 }
 // render one style for a photo at a given longest side; null if the photo changed meanwhile
 async function makeStyle(st, base, maxSide) {
@@ -581,7 +667,7 @@ async function makeStyle(st, base, maxSide) {
   const detections = st.key === 'vision' ? await visionDetections(base) : null;
   if (base !== S.base) return null;
   const L = Math.min(Math.max(base.w, base.h), maxSide), k = L / Math.max(base.w, base.h);
-  return renderStyle(st.key, { photo: base.p1024, src: base.src, srcW: base.w, srcH: base.h, W: Math.round(base.w * k), H: Math.round(base.h * k),
+  return renderStyle(st.key, { photo: base.p1024, src: base.src, srcW: base.w, srcH: base.h, W: scaledDimension(base.w, k), H: scaledDimension(base.h, k),
     seed: st.seed, opts: styleOpts[st.key], analysis: base.analysis, detections, name: base.name });
 }
 // flatten the layers over the photo, bottom to top, each with its own blend and intensity
@@ -950,11 +1036,10 @@ const dummyRange = Object.assign(document.createElement('input'), { type: 'range
 const hudSource = id => customHud() ? ($(app.dataset.tab === 'edit' ? '#e_' + id : '#st_' + id) || dummyRange)
   : $(looksActive() && id !== 'opacity' ? '#d_' + id : '#' + id);
 
-function syncHud() {
-  const looking = looksActive();
-  const islands = hudUsesIslands();
+function syncHudRange() {
   const id = hudActiveControl || 'opacity';
-  const label = hudControlLabels[id] || 'Opacity';
+  const prop = customHud() ? customProps().find(p => p.id === id) : null;
+  const label = prop?.label || hudControlLabels[id] || 'Opacity';
   const source = hudSource(id);
   const slider = $('#hudOpacity');
   slider.min = source.min;
@@ -966,8 +1051,9 @@ function syncHud() {
 
   const unit = id === 'htSize' ? 'lpi' : id === 'htAngle' || id === 'rotation' ? '°' : id === 'scale' ? '×' : '%';
   const value = hudReadoutValue();
-  $('#hudReadout').textContent = value + (unit === 'lpi' ? ' lpi' : unit);
-  slider.setAttribute('aria-valuetext', `${value} ${unit === 'lpi' ? 'lines per inch' : unit === '°' ? 'degrees' : unit === '×' ? 'times' : 'percent'}`);
+  $('#hudReadout').textContent = prop?.signed ? signed(Number(value)) : value + (unit === 'lpi' ? ' lpi' : unit);
+  const spokenUnit = unit === 'lpi' ? 'lines per inch' : unit === '°' ? 'degrees' : unit === '×' ? 'times' : 'percent';
+  slider.setAttribute('aria-valuetext', prop?.signed ? String(value) : `${value} ${spokenUnit}`);
   const hudLabel = $('#hudLabel');
   if (hudLabel.textContent !== label || hudLabel.dataset.min !== slider.min || hudLabel.dataset.max !== slider.max) {
     hudLabel.textContent = label;
@@ -981,6 +1067,13 @@ function syncHud() {
         : Math.round(value);
     });
   }
+}
+
+function syncHud() {
+  const looking = looksActive();
+  const islands = hudUsesIslands();
+  syncHudRange();
+  $('#hud').hidden = looking && !isDistressed();
   $('#hudControls').hidden = !looking;
   $('#textureHudControls').hidden = !textureControlsActive();
   $('#hud').classList.toggle('island-hud', islands);
@@ -1065,10 +1158,10 @@ function switchTab(name) {
     hudActiveControl = name === 'distress' ? 'amount' : name === 'texture' || name === 'adjust' ? 'opacity' : null;
   }
   app.dataset.tab = name;
+  setSheet(true);
   segSelect($('#tabs'), selectedTool());
   $$('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === selectedTool()));
   syncHud();
-  setSheet(true);
   if (name === 'distress') drawLookThumbs();
   $$('.pane').forEach(p => p.classList.toggle('on', p.dataset.pane === name));
   if (name === 'blend') drawModeThumbs();
@@ -1121,13 +1214,17 @@ function bind() {
     control.dispatchEvent(new Event('input'));
   };
   const ruler = $('#hudOpacity');
-  ruler.addEventListener('input', e => changeLevel(+e.target.value));
+  ruler.addEventListener('input', e => {
+    changeLevel(+e.target.value);
+    if (customHud()) syncHudRange();
+  });
   ruler.addEventListener('change', () => {
+    if (customHud()) hudSource(hudActiveControl || 'opacity').dispatchEvent(new Event('change'));
     if (['scale', 'rotation', 'contrast', 'brightness'].includes(hudActiveControl)) refreshAnalysis();
   });
 
   // Bind touch to the visible scale so a tap and a drag work across the full ruler.
-  let touchPointer = null;
+  let touchPointer = null, lastRulerTap = null;
   const moveRuler = e => {
     const track = ruler.parentElement.getBoundingClientRect();
     const position = Math.min(1, Math.max(0, (e.clientX - track.left) / track.width));
@@ -1139,20 +1236,34 @@ function bind() {
   ruler.addEventListener('pointerdown', e => {
     if (e.pointerType !== 'touch' || touchPointer !== null) return;
     e.preventDefault();
-    touchPointer = e.pointerId;
+    touchPointer = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
     ruler.setPointerCapture(e.pointerId);
     moveRuler(e);
   });
   ruler.addEventListener('pointermove', e => {
-    if (e.pointerId === touchPointer) moveRuler(e);
+    if (e.pointerId !== touchPointer?.id) return;
+    if (Math.hypot(e.clientX - touchPointer.x, e.clientY - touchPointer.y) > 8) touchPointer.moved = true;
+    moveRuler(e);
   });
   ruler.addEventListener('pointerup', e => {
-    if (e.pointerId === touchPointer) moveRuler(e);
+    if (e.pointerId !== touchPointer?.id) return;
+    const source = hudSource(hudActiveControl || 'opacity');
+    const now = performance.now();
+    if (touchPointer.moved) lastRulerTap = null;
+    else if (lastRulerTap?.source === source && now - lastRulerTap.time < 350 && Math.abs(e.clientX - lastRulerTap.x) < 28) {
+      lastRulerTap = null;
+      resetRange(ruler);
+      return;
+    } else lastRulerTap = { source, time: now, x: e.clientX };
+    moveRuler(e);
   });
   ruler.addEventListener('lostpointercapture', e => {
-    if (e.pointerId !== touchPointer) return;
+    if (e.pointerId !== touchPointer?.id) return;
     touchPointer = null;
     ruler.dispatchEvent(new Event('change'));
+  });
+  ruler.addEventListener('dblclick', e => {
+    if (!e.sourceCapabilities?.firesTouchEvents) resetRange(ruler);
   });
 
   const editor = $('#hudEditor');
@@ -1219,7 +1330,7 @@ function bind() {
   bc.addEventListener('pointerdown', () => cmp(true));
   ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => bc.addEventListener(ev, () => cmp(false)));
   addEventListener('keydown', e => {
-    if (!S.base || $('.ob.on, #exportPop.on') || e.altKey || e.metaKey || e.ctrlKey) return;
+    if (!S.base || layouts.isOpen() || $('.ob.on, #exportPop.on') || e.altKey || e.metaKey || e.ctrlKey) return;
     if (e.defaultPrevented) return;
     if (e.target.closest?.('button, label, input, a, summary, [contenteditable=true]') && e.target !== bc) return;
     if (e.code === 'Space') { e.preventDefault(); cmp(true); }
@@ -1288,11 +1399,12 @@ function bind() {
   // drag & drop
   let depth = 0;
   const veil = $('#dropVeil');
-  addEventListener('dragenter', e => { e.preventDefault(); depth++; $('#dropWhat').textContent = S.base ? 'texture' : 'photo'; veil.classList.add('on'); });
+  addEventListener('dragenter', e => { if (layouts.isOpen()) return; e.preventDefault(); depth++; $('#dropWhat').textContent = S.base ? 'texture' : 'photo'; veil.classList.add('on'); });
   addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; veil.classList.remove('on'); } });
   addEventListener('dragover', e => e.preventDefault());
   addEventListener('drop', e => {
     e.preventDefault(); depth = 0; veil.classList.remove('on');
+    if (layouts.isOpen()) return;
     const files = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/'));
     if (!files.length) return;
     if (!S.base) { loadPhoto(files[0]); if (files.length > 1) importTextures(files.slice(1)); }
@@ -1301,6 +1413,7 @@ function bind() {
 
   // paste
   addEventListener('paste', e => {
+    if (layouts.isOpen()) return;
     const f = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith('image/'));
     if (f) S.base ? importTextures([f]) : loadPhoto(f);
   });
@@ -1489,36 +1602,53 @@ function bindSheetDrag() {
 }
 
 // ---------------- export ----------------
-function exportScale() {
-  const max = Math.min(R.maxSize, 8192);
+function exportScale(limit = 8192) {
+  const max = Math.min(R.maxSize, limit);
   let k = Math.min(1, max / Math.max(S.base.w, S.base.h));
   const areaCap = isIOS ? 16.7e6 : isMobile ? 33e6 : 80e6;   // iOS Safari canvas limit is ~16.7 MP
   const area = S.base.w * S.base.h * k * k;
   if (area > areaCap) k *= Math.sqrt(areaCap / area);
   return { k, max: Math.max(S.base.w, S.base.h) * k };
 }
-async function exportImage() {
-  const { k, max } = exportScale();
-  const w = scaledDimension(S.base.w, k), h = scaledDimension(S.base.h, k);
+async function renderEditedPhoto(readCanvas, limit) {
+  const { k, max } = exportScale(limit);
+  const base = S.base, tex = S.tex, styleComp = S.styleComp;
+  const layersToRender = activeStyles();
+  const settings = params({ compare: false, view: null });
+  const w = scaledDimension(base.w, k), h = scaledDimension(base.h, k);
   const c = document.createElement('canvas');
   const ER = new BlendRenderer(c);
-  ER.setBase(k < 1 ? downscale(S.base.src, S.base.w, S.base.h, max) : S.base.src, S.base.w, S.base.h);
-  if (stockImg) ER.setPaperStock(stockImg, stockMean);
-  if (wearImg) ER.setWearSource(wearImg);
-  if (S.styleComp) {           // every layer rebuilt at the export size, so lines and the backdrop stay crisp
-    const layers = [];
-    for (const l of activeStyles()) { const c = await makeStyle(l, S.base, Math.max(w, h)).catch(() => null); if (c || l.canvas) layers.push({ ...l, canvas: c || l.canvas }); }
-    ER.setStyle(layers.length ? flattenStyles(layers, S.base.src, w, h) : S.styleComp);
+  try {
+    ER.setBase(k < 1 ? downscale(base.src, base.w, base.h, max) : base.src, base.w, base.h);
+    if (stockImg) ER.setPaperStock(stockImg, stockMean);
+    if (wearImg) ER.setWearSource(wearImg);
+    if (layersToRender.length) {
+      const layers = [];
+      for (const l of layersToRender) {
+        const layer = await makeStyle(l, base, Math.max(w, h)).catch(() => null);
+        if (layer || l.canvas) layers.push({ ...l, canvas: layer || l.canvas });
+      }
+      if (layers.length) {
+        ER.setStyle(flattenStyles(layers, base.src, w, h));
+        settings.style = { mode: modeByKey('normal').id, opacity: 1 };
+      } else if (styleComp) ER.setStyle(styleComp);
+    }
+    if (tex) {
+      const tmax = Math.min(8192, ER.maxSize);
+      ER.setTexture(Math.max(tex.w, tex.h) > tmax ? downscale(tex.src, tex.w, tex.h, tmax) : tex.src, tex.w, tex.h, tex.levels);
+    }
+    ER.render(settings, w, h);
+    return await readCanvas(c);
+  } finally {
+    ER.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
-  if (S.tex) {
-    const tmax = Math.min(8192, ER.maxSize);
-    ER.setTexture(Math.max(S.tex.w, S.tex.h) > tmax ? downscale(S.tex.src, S.tex.w, S.tex.h, tmax) : S.tex.src, S.tex.w, S.tex.h, S.tex.levels);
-  }
-  ER.render(params({ compare: false, view: null }), w, h);
+}
+
+async function exportImage() {
   const type = S.format === 'png' ? 'image/png' : 'image/jpeg';
   const name = `${S.base.name}-mottle.${S.format === 'png' ? 'png' : 'jpg'}`;
-  const blob = await new Promise(r => c.toBlob(r, type, S.quality));
-  ER.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  const quality = S.quality;
+  const blob = await renderEditedPhoto(c => new Promise(r => c.toBlob(r, type, quality)));
   if (!blob) throw new Error('Image encoding failed');
   // hosted inside a Claude artifact: the sandboxed frame saves through the downloads capability
   if (window.claude?.use) {
@@ -1615,33 +1745,48 @@ function syncEditUI() {
   EDIT_SLIDERS.forEach(k => { const i = $('#e_' + k); i.value = S.edit[k]; $('#e_' + k + 'Val').textContent = S.edit[k]; setRangeFill(i); });
   $$('#cropAspect button').forEach(b => { const on = b.dataset.v === String(S.edit.aspect); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
   $('#cropFlip').classList.toggle('on', S.edit.flip);
-  $$('#cropAnchor button').forEach(b => b.classList.toggle('on', +b.dataset.x === S.edit.panx && +b.dataset.y === S.edit.pany));
+  syncCropPosition();
 }
 function resetEditState() { S.edit = { ...EDIT0 }; clearTimeout(editTimer); syncEditUI(); }
 let editTimer = 0;
-function editSoon(delay = 250) { clearTimeout(editTimer); editTimer = setTimeout(applyEdit, delay); }
+function editSoon(delay = 140) { clearTimeout(editTimer); editTimer = setTimeout(applyEdit, delay); }
 function bindEdit() {
-  EDIT_SLIDERS.forEach(k => $('#e_' + k).addEventListener('input', e => { S.edit[k] = +e.target.value; $('#e_' + k + 'Val').textContent = e.target.value; setRangeFill(e.target); editSoon(); }));
+  for (const key of EDIT_SLIDERS) {
+    const slider = $('#e_' + key);
+    slider.addEventListener('input', () => {
+      S.edit[key] = slider.valueAsNumber;
+      $('#e_' + key + 'Val').textContent = slider.value;
+      setRangeFill(slider);
+      if (key === 'zoom') syncCropPosition();
+      editSoon();
+    });
+    slider.addEventListener('change', () => editSoon(0));
+  }
   $$('#cropAspect button').forEach(b => b.onclick = () => { S.edit.aspect = b.dataset.v === 'orig' ? 'orig' : +b.dataset.v; S.edit.panx = S.edit.pany = 0; syncEditUI(); editSoon(0); });
-  $('#cropRotate').onclick = () => { S.edit.rot = (S.edit.rot + 90) % 360; editSoon(0); };
+  $('#cropRotate').onclick = () => { S.edit.rot = (S.edit.rot + 90) % 360; syncEditUI(); editSoon(0); };
   $('#cropFlip').onclick = () => { S.edit.flip = !S.edit.flip; syncEditUI(); editSoon(0); };
   $('#editReset').onclick = () => { resetEditState(); editSoon(0); };
-  $('#cropAnchor').append(...anchorButtons(() => { syncEditUI(); editSoon(0); }));
-  // runs after the shared ruler's own handler, so Edit and Styles show their own readout
-  $('#hudOpacity').addEventListener('input', () => { if (customHud()) syncCustomHud(); });
+  $('#cropAnchor').append(cropPositionControl(() => { syncEditUI(); editSoon(0); }));
   syncEditUI();
 }
+function editCrop() {
+  const { w, h } = S.orig;
+  const e = S.edit;
+  const [RW, RH] = e.rot % 180 ? [h, w] : [w, h];
+  const ratio = e.aspect === 'orig' ? RW / RH : e.aspect;
+  const zoom = 1 - e.zoom / 100 * 0.7;
+  const cw = Math.min(RW, RH * ratio) * zoom;
+  return { RW, RH, cw, ch: cw / ratio };
+}
+
 function applyEdit() {
   const o = S.orig; if (!o) { toast('Add a photo first'); return; }
-  const e = S.edit, side = e.rot % 180 ? [o.h, o.w] : [o.w, o.h];
+  const e = S.edit;
   const plain = e.aspect === 'orig' && !e.rot && !e.flip && !e.zoom && !e.exp && !e.con && !e.sat && !e.warm;
   if (plain) { if (S.base.src !== o.src) setPhoto(o.src, o.w, o.h, o.name, true); return; }
-  // crop rectangle in the rotated frame: largest box of the chosen ratio, zoomed in, then moved
-  const [RW, RH] = side, ratio = e.aspect === 'orig' ? RW / RH : e.aspect;
-  let cw = RW, ch = RW / ratio; if (ch > RH) { ch = RH; cw = RH * ratio; }
-  const z = 1 - e.zoom / 100 * 0.7; cw *= z; ch *= z;
+  const { RW, RH, cw, ch } = editCrop();
   const cx = RW / 2 + e.panx / 100 * (RW - cw) / 2, cy = RH / 2 + e.pany / 100 * (RH - ch) / 2;
-  const k = Math.min(1, 4096 / Math.max(cw, ch)), W = Math.round(cw * k), H = Math.round(ch * k);
+  const k = Math.min(1, 4096 / Math.max(cw, ch)), W = scaledDimension(cw, k), H = scaledDimension(ch, k);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high';
   x.scale(k, k); x.translate(-(cx - cw / 2), -(cy - ch / 2));
@@ -1673,7 +1818,7 @@ function resetRange(el) {
 { let last = { el: null, t: 0, x: 0 };
   document.addEventListener('pointerup', e => {
     const el = e.target;
-    if (!(el instanceof HTMLInputElement) || el.type !== 'range') return;
+    if (!(el instanceof HTMLInputElement) || el.type !== 'range' || el.id === 'hudOpacity') return;
     const now = performance.now();
     if (last.el === el && now - last.t < 350 && Math.abs(e.clientX - last.x) < 28) { last.el = null; resetRange(el); return; }
     last = { el, t: now, x: e.clientX };
@@ -1707,6 +1852,39 @@ function anchorButtons(after) {
   }
   return out;
 }
+function cropPositionControl(onChange) {
+  const control = document.createElement('div');
+  control.className = 'crop-position';
+  const hint = document.createElement('p');
+  hint.className = 'caption';
+  const grid = document.createElement('div');
+  grid.className = 'anchor-grid';
+  grid.setAttribute('role', 'group');
+  grid.setAttribute('aria-label', 'Crop position');
+  grid.append(...anchorButtons(onChange));
+  control.append(hint, grid);
+  return control;
+}
+
+function syncCropPosition() {
+  const crop = S.orig ? editCrop() : null;
+  const canMoveX = crop && crop.RW - crop.cw >= 1;
+  const canMoveY = crop && crop.RH - crop.ch >= 1;
+  for (const control of $$('.crop-position')) {
+    const grid = control.querySelector('.anchor-grid');
+    grid.hidden = !canMoveX && !canMoveY;
+    control.querySelector('.caption').textContent = grid.hidden ? 'Zoom in or choose a crop to move the frame.' : 'Crop position';
+    for (const button of grid.children) {
+      const x = Number(button.dataset.x), y = Number(button.dataset.y);
+      button.hidden = (!canMoveX && x !== 0) || (!canMoveY && y !== 0);
+      const selected = x === (canMoveX ? S.edit.panx : 0) && y === (canMoveY ? S.edit.pany : 0);
+      button.classList.toggle('on', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    }
+    grid.classList.toggle('one-column', !canMoveX);
+  }
+}
+
 const EDIT_TOOLS = [
   { id: 'aspect', label: 'Crop', type: 'chips', options: ASPECTS, get: () => String(S.edit.aspect), set: v => { S.edit.aspect = v === 'orig' ? 'orig' : +v; S.edit.panx = S.edit.pany = 0; },
     show: () => ASPECTS.find(a => a[0] === String(S.edit.aspect))?.[1] || '' },
@@ -1734,17 +1912,23 @@ function dockControl(c, value, set) {
   } else if (c.type === 'chips') {
     const row = document.createElement('div'); row.className = 'chips'; row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-label', c.label);
     c.options.forEach(([v, text]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text;
-      b.classList.toggle('on', String(value) === v); b.onclick = () => set(v, true); row.appendChild(b); });
+      const selected = String(value) === v;
+      b.classList.toggle('on', selected); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(selected));
+      b.onclick = () => set(v, true); row.appendChild(b); });
     w.appendChild(row);
   } else if (c.type === 'toggle') {
     w.innerHTML = '<label class="row-toggle flat"><div><div class="row-title"></div></div><input type="checkbox" class="switch"></label>';
     w.querySelector('.row-title').textContent = c.label;
     const i = w.querySelector('input'); i.checked = !!value; i.onchange = () => set(i.checked, true);
+  } else if (c.type === 'labels') {
+    const fields = document.createElement('div');
+    fields.className = 'vision-label-fields';
+    w.appendChild(fields);
   } else if (c.type === 'text') {
     const i = document.createElement('input'); i.type = 'text'; i.className = 'text-field'; i.maxLength = 160; i.autocomplete = 'off'; i.spellcheck = false;
     i.value = value || ''; i.placeholder = c.placeholder || c.label; i.addEventListener('input', () => set(i.value, false)); w.appendChild(i);
   } else if (c.type === 'anchor') {
-    const g = document.createElement('div'); g.className = 'anchor-grid'; g.append(...anchorButtons(() => set(null, true))); w.appendChild(g);
+    w.appendChild(cropPositionControl(() => set(null, true)));
   }
   return w;
 }
@@ -1778,6 +1962,8 @@ const HUD_ICON = {
   closeups: '<rect x="3" y="3" width="11" height="11" rx="1"/><circle cx="16.5" cy="16.5" r="4"/><path d="m19.5 19.5 2 2"/>',
   labels: '<path d="M5 6h14M12 6v13M9 19h6"/>',
   title: '<path d="M5 6h14M12 6v13M9 19h6"/>',
+  recheck: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M8 10.5l1.8 1.8 3.3-3.5"/>',
+  shuffle: '<path d="M4 7h3.5c2 0 3 1 4.2 2.8l1.6 2.4C14.5 15.5 17 17 18 17h2M4 17h3.5c1.3 0 2.2-.5 3-1.4M14 7.6c.8-.4 1.8-.6 4-.6h2M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5"/>',
   remove: '<path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13"/>',
   dot: '<circle cx="12" cy="12" r="3"/>',
 };
@@ -1790,17 +1976,23 @@ function customProps() {
   if (app.dataset.tab === 'edit') return EDIT_PROPS;
   const l = editLayer(); if (!l) return [];
   const def = styleDef(l.key);
-  return [{ id: 'opacity', label: 'Intensity', type: 'range' }, ...def.controls, { id: 'remove', label: `Remove ${def.label}`, type: 'action', run: () => removeStyle(def.key) }];
+  return [
+    def.key === 'vision'
+      ? { id: 'recheck', label: 'Recheck Vision', type: 'action', run: recheckVision }
+      : { id: 'shuffle', label: `Shuffle ${def.label}`, type: 'action', run: shuffleStyle },
+    { id: 'remove', label: `Remove ${def.label}`, type: 'action', run: () => removeStyle(def.key) },
+    { id: 'opacity', label: 'Intensity', type: 'range' }, ...def.controls,
+  ];
 }
 function customValue(p) {
   if (app.dataset.tab === 'edit') return null;
   return styleOpts[styleEdit][p.id];
 }
 function customSet(p, v, rebuild) {
-  if (app.dataset.tab === 'edit') { syncEditUI(); editSoon(0); syncCustomHud(true); return; }
+  if (app.dataset.tab === 'edit') { syncEditUI(); editSoon(0); return; }
   const o = styleOpts[styleEdit]; o[p.id] = v; if (p.sets?.[v]) Object.assign(o, p.sets[v]);
   rebuildStyle(styleEdit, p.type === 'text' ? 450 : 0);
-  if (rebuild) renderStyleControls();
+  if (rebuild) { renderStyleControls(); syncCustomHud(true); }
 }
 function syncCustomHud(force = false) {
   const on = customHud(), box = $('#customHudControls'), alt = $('#hudAlt');
@@ -1810,6 +2002,7 @@ function syncCustomHud(force = false) {
   const sig = app.dataset.tab + '|' + (styleEdit || '') + '|' + props.map(p => p.id).join();
   if (box.dataset.sig !== sig) {
     box.dataset.sig = sig; box.replaceChildren();
+    box.scrollLeft = 0;
     for (const p of props) {
       const b = document.createElement('button'); b.type = 'button';
       if (p.type === 'action') { b.dataset.action = p.id; b.onclick = p.run; } else { b.dataset.control = p.id; b.setAttribute('aria-controls', 'hudEditor'); }
@@ -1825,12 +2018,17 @@ function syncCustomHud(force = false) {
   $$('#customHudControls button[data-control]').forEach(b => b.setAttribute('aria-expanded', String(b.dataset.control === p.id)));
   const isRange = p.type === 'range';
   $('.hud-slider').hidden = $('#hudReadout').hidden = !isRange; alt.hidden = isRange;
-  if (isRange) {
-    $('#hudLabel').textContent = p.label;
-    const v = +$('#hudOpacity').value; $('#hudReadout').textContent = p.signed ? signed(v) : v + '%';
-  } else {
+  syncVisionRecheck();
+  if (!isRange) {
     const key = sig + '|' + p.id;
-    if (force || alt.dataset.key !== key) { alt.dataset.key = key; alt.replaceChildren(dockControl(p, customValue(p), (v, rebuild) => customSet(p, v, rebuild))); }
+    if (force || alt.dataset.key !== key) {
+      alt.dataset.key = key;
+      const focused = alt.contains(document.activeElement) ? document.activeElement.textContent : '';
+      alt.replaceChildren(dockControl(p, customValue(p), (v, rebuild) => customSet(p, v, rebuild)));
+      if (focused) Array.from(alt.querySelectorAll('button')).find(b => b.textContent === focused)?.focus({ preventScroll: true });
+    }
+    if (p.type === 'labels') syncVisionLabelFields();
+    if (p.type === 'anchor') syncCropPosition();
   }
 }
 function aspectThumb(v) {
@@ -1855,6 +2053,11 @@ addEventListener('resize', () => renderDock());
 buildModeGrid();
 buildSources();
 loadMyTextures();
+const layouts = initLayouts({
+  decode, downscale,
+  hasEdit: () => !!S.base,
+  captureEdit: () => renderEditedPhoto(c => downscale(c, c.width, c.height, LAYOUT_SOURCE_SIZE), LAYOUT_SOURCE_SIZE),
+});
 bind();
 initWelcome();
 initShare();

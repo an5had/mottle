@@ -13,7 +13,7 @@ export const detectorReady = () => !!model;
 
 export function loadDetector() {
   return loading ||= (async () => {
-    for (const f of ['tf-core.min.js', 'tf-backend-webgl.min.js', 'tf-converter.min.js', 'coco-ssd.min.js']) await script('vendor/' + f);
+    for (const f of ['tf-core.min.js', 'tf-backend-cpu.min.js', 'tf-backend-webgl.min.js', 'tf-converter.min.js', 'coco-ssd.min.js']) await script('vendor/' + f);
     const tf = window.tf;
     await tf.setBackend('webgl');
     await tf.ready();
@@ -28,17 +28,20 @@ const inter = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0))
 // → [{ cls, score, x0, y0, x1, y1 }] in 0..1 frame coordinates, strongest first.
 // SSD sees the frame at 300 px, so small people get lost: the whole frame plus four overlapping
 // tiles are searched, then duplicates are merged.
-export async function detectObjects(canvas) {
+export async function detectObjects(canvas, recheck = false) {
   const m = await loadDetector();
   const W = canvas.width, H = canvas.height, all = [];
   const add = (found, ox, oy, k) => found.forEach(r => all.push({ cls: r.class, score: r.score * k,
     x0: (ox + r.bbox[0]) / W, y0: (oy + r.bbox[1]) / H, x1: (ox + r.bbox[0] + r.bbox[2]) / W, y1: (oy + r.bbox[1] + r.bbox[3]) / H }));
   add(await m.detect(canvas, 20, 0.25), 0, 0, 1);
-  const tw = Math.round(W * 0.6), th = Math.round(H * 0.6);
-  for (const [fx, fy] of [[0, 0], [0.4, 0], [0, 0.4], [0.4, 0.4]]) {
-    const t = document.createElement('canvas'); t.width = tw; t.height = th;
-    t.getContext('2d').drawImage(canvas, fx * W, fy * H, tw, th, 0, 0, tw, th);
-    add(await m.detect(t, 20, 0.3), fx * W, fy * H, 0.95);
+  const tileFraction = recheck ? 0.5 : 0.6;
+  const offsets = recheck ? [0, 0.25, 0.5] : [0, 0.4];
+  const tw = Math.max(1, Math.round(W * tileFraction)), th = Math.max(1, Math.round(H * tileFraction));
+  const tile = document.createElement('canvas'); tile.width = tw; tile.height = th;
+  const ctx = tile.getContext('2d');
+  for (const fy of offsets) for (const fx of offsets) {
+    ctx.drawImage(canvas, fx * W, fy * H, tw, th, 0, 0, tw, th);
+    add(await m.detect(tile, 20, 0.3), fx * W, fy * H, 0.95);
   }
   all.sort((a, b) => b.score - a.score);
   const keep = [];

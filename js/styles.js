@@ -36,7 +36,7 @@ export const STYLES = [
       { id: 'backdrop', label: 'Photo', type: 'chips', def: 'mono', options: [['original', 'Original'], ['mono', 'Mono'], ['blur', 'Blur']] },
       { id: 'color', label: 'Colour', type: 'chips', def: 'auto', options: [['auto', 'Auto'], ['green', 'Green'], ['blue', 'Blue'], ['lime', 'Lime'], ['white', 'White']] },
       { id: 'closeups', label: 'Close-ups', type: 'toggle', def: false },
-      { id: 'labels', label: 'Labels', type: 'text', def: '', placeholder: 'Auto · or names, left to right, with commas' },
+      { id: 'labels', label: 'Labels', type: 'labels', def: null },
     ] },
 ];
 export const styleDefaults = key => Object.fromEntries(STYLES.find(s => s.key === key).controls.map(c => [c.id, c.def]));
@@ -707,13 +707,43 @@ function inset(x, src, sw, sh, target, t, W, H, taken, { size, mono, col, lw, m,
   return r;
 }
 
+function visionTargets(photo, analysis, detections, look) {
+  const objs = objectsFor(detections, analysis), main = objs[0], parts = partsOf(main, photo);
+  const slot = (id, label, auto, region) => ({ id: look + '-' + id, label, auto, region });
+  const other = (start, end) => objs.slice(start, end).map((object, i) =>
+    slot('object-' + (start + i), 'Object ' + (start + i + 1), object.cls, object));
+
+  let fields;
+  if (look === 'detect') {
+    fields = objs.slice(0, 7).sort((a, b) => a.x0 - b.x0).map((ob, i) =>
+      slot('object-' + i, 'Object ' + (i + 1), ob.cls, ob));
+  } else if (look === 'editorial') {
+    const head = parts && { x0: parts.head.x0 - 0.02, y0: Math.max(0, parts.head.y0 - 0.01), x1: parts.head.x1 + 0.02, y1: parts.head.y1 + 0.01 };
+    fields = [slot('subject', 'Main subject', main.cls === 'person' ? 'Subject 01' : main.cls, main),
+      ...(head ? [slot('closeup', 'Close-up', 'In focus', head)] : []), ...other(1, 4)];
+  } else if (look === 'cctv') {
+    fields = [slot('caption', 'Caption', 'Subject in view'),
+      ...(parts ? [slot('subject', 'Subject', 'Subject', parts.head), slot('under', 'Lower detail', 'Under', parts.feet)]
+        : [slot('subject', 'Subject', main.cls, main)]),
+      ...other(1, 4), slot('footer', 'Footer', 'Mottle vision')];
+  } else {
+    fields = [slot('subject', 'Subject', cap1(main.cls), parts?.head || main)];
+  }
+  return { objs, main, parts, fields };
+}
+
+export function visionLabelFields(photo, analysis, detections, look) {
+  return visionTargets(photo, analysis, detections, look).fields;
+}
+
 function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections }) {
   const c = canvas(W, H), x = c.getContext('2d'), S = Math.min(W, H), u = S / 100 * (thumb ? 1.5 : 1);
-  const look = o.look, custom = (o.labels || '').split(',').map(s => s.trim()).filter(Boolean);
+  const look = o.look;
   const sw = srcW || src.width, sh = srcH || src.height;
   const bd = backdropLayer(src, sw, sh, W, H, o.backdrop);
   if (bd) x.drawImage(bd, 0, 0);
-  const objs = objectsFor(detections, A), main = objs[0], parts = partsOf(main, photo);
+  const { objs, main, parts, fields } = visionTargets(photo, A, detections, look);
+  const textFor = field => o.labels?.[field.id]?.trim() || field.auto;
   const pick = (i, fallback) => o.color !== 'auto' ? CV_COLOR[o.color] : fallback(i);
   const hexId = () => '#' + (rand() * 0xffffff | 0).toString(36).toUpperCase().padStart(6, '0').slice(-6);
   const m = u * 3, taken = [];
@@ -721,13 +751,13 @@ function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections })
   x.lineJoin = 'miter';
 
   if (look === 'detect') {
-    const shown = objs.slice(0, 7), lr = [...shown].sort((p, q) => p.x0 - q.x0);   // typed names read left to right
-    shown.forEach((ob, i) => {
+    objs.slice(0, 7).forEach((ob, i) => {
+      const field = fields.find(f => f.region === ob);
       const b = toPx(ob, W, H), col = pick(i, j => DETECT_MIX[j % DETECT_MIX.length]);
       x.strokeStyle = col; x.lineWidth = Math.max(1, u * 0.34); x.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
       const size = u * 2.3, th = size * 1.45;
       const ty = b.y0 - th >= 0 ? b.y0 - th : b.y0;
-      taken.push(b, tag(x, custom[lr.indexOf(ob)] || ob.cls, b.x0 - Math.max(1, u * 0.17), ty, { bg: col, fg: textOn(col), size, font: '500 mono', sub: ob.score.toFixed(2), subSize: size * 0.6 }));
+      taken.push(b, tag(x, textFor(field), b.x0 - Math.max(1, u * 0.17), ty, { bg: col, fg: textOn(col), size, font: '500 mono', sub: ob.score.toFixed(2), subSize: size * 0.6 }));
     });
     if (o.closeups && parts) {
       const t = toPx(parts.head, W, H);
@@ -737,19 +767,13 @@ function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections })
 
   if (look === 'editorial') {
     const col = pick(0, () => '#2234ff'), lw = Math.max(1, u * 0.22);
-    const mb = toPx(main, W, H);
-    const head = parts && toPx({ x0: parts.head.x0 - 0.02, y0: Math.max(0, parts.head.y0 - 0.01), x1: parts.head.x1 + 0.02, y1: parts.head.y1 + 0.01 }, W, H);
-    // typed names go one per detected thing, left to right; otherwise the subject, its head and a few others
-    const named = custom.length ? objs.slice(0, Math.max(1, Math.min(custom.length, 7))).map(ob => toPx(ob, W, H)).sort((a, b) => a.x0 - b.x0) : null;
-    const boxes = named || [mb, ...(head ? [head] : []), ...objs.slice(1, 4).map(ob => toPx(ob, W, H))];
+    const boxes = fields.map(field => toPx(field.region, W, H));
     x.strokeStyle = col; x.lineWidth = lw;
     boxes.forEach(b => x.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0));
-    taken.push(...boxes.map(b => ({ ...b })));
-    const labels = named ? custom.slice(0, named.length)
-      : [main.cls === 'person' ? 'Subject 01' : main.cls, ...(head ? ['In focus'] : []), ...objs.slice(1, 4).map(ob => ob.cls)];
+    taken.push(...boxes);
     const size = u * 1.55;
-    labels.slice(0, 7).forEach((text, i) => {
-      const target = boxes[i] || mb;
+    fields.forEach((field, i) => {
+      const text = textFor(field), target = boxes[i];
       x.font = `700 ${size}px ${SANS}`;
       const w = x.measureText(upper(text)).width + size * 1.1, h = size * 1.5;
       const spot = placeBeside(target, w, h, taken, W, H, m, u * 4);
@@ -767,18 +791,15 @@ function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections })
     x.beginPath(); for (const fx of [0.43, 0.6]) { x.moveTo(W * fx, f.y0 - u * 1.2); x.lineTo(W * fx, f.y0 + u * 1.2); } x.stroke();
     const hs = u * 2.8; x.fillStyle = white; x.textBaseline = 'top';
     x.font = `600 ${hs}px ${MONO}`; x.fillText('CCTV 01', f.x0 + u * 3, f.y0 + u * 2.5);
-    x.fillText(upper(custom[0] || 'Subject in view').slice(0, 22), f.x0 + u * 3, f.y0 + u * 2.5 + hs * 1.3);
+    x.fillText(upper(textFor(fields[0])).slice(0, 22), f.x0 + u * 3, f.y0 + u * 2.5 + hs * 1.3);
     x.textAlign = 'right';
     x.fillText(now.toTimeString().slice(0, 8).split(':').join(' : '), f.x1 - u * 3, f.y0 + u * 2.5);
     x.fillText(`SCENE ${String(1 + (rand() * 19 | 0)).padStart(2, '0')}/20`, f.x1 - u * 3, f.y0 + u * 2.5 + hs * 1.3);
     x.textAlign = 'left';
     taken.push({ x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y0 + u * 2.5 + hs * 2.6 });
-    const ts = u * 1.6, boxes = [];
-    if (parts) {
-      boxes.push([toPx(parts.head, W, H), custom[1] || 'Subject'], [toPx(parts.feet, W, H), custom[2] || 'Under']);
-    } else boxes.push([toPx(main, W, H), custom[1] || main.cls]);
-    objs.slice(1, 4).forEach((ob, i) => boxes.push([toPx(ob, W, H), custom[3 + i] || ob.cls]));
-    boxes.forEach(([b, label]) => {
+    const ts = u * 1.6;
+    fields.filter(field => field.region).forEach(field => {
+      const b = toPx(field.region, W, H), label = textFor(field);
       x.strokeStyle = col; x.lineWidth = lw; x.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
       x.font = `700 ${ts}px ${SANS}`; const tw = x.measureText(upper(label)).width + ts * 1.1;
       tag(x, upper(label), b.x1 - tw, b.y0 - ts * 1.45, { bg: col, fg: textOn(col), size: ts, font: '700' });
@@ -796,15 +817,15 @@ function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections })
     if (parts || main) { const hb = toPx(parts ? parts.head : main, W, H); pixelIcon(x, 'cursor', (hb.x0 + hb.x1) / 2 + u * 2, hb.y1 - u * 1, ps); }
     x.fillStyle = white; x.font = `600 ${u * 1.5}px ${MONO}`; x.textBaseline = 'alphabetic';
     const date = `${now.getDate()} ${now.toLocaleString('en', { month: 'long' }).toUpperCase()}`;
-    ['DATA UPDATE', upper(custom[custom.length > 3 ? custom.length - 1 : -1] || 'Mottle vision'), date].forEach((t, i) => x.fillText(t, f.x0 + u * 3, f.y1 - u * 3 - (2 - i) * u * 1.9));
+    ['DATA UPDATE', upper(textFor(fields.at(-1))), date].forEach((t, i) => x.fillText(t, f.x0 + u * 3, f.y1 - u * 3 - (2 - i) * u * 1.9));
     x.textAlign = 'right'; x.fillText('DETECTED ON DEVICE', f.x1 - u * 3, f.y1 - u * 3 - u * 1.9); x.fillText(`${objs.length} OBJECT${objs.length === 1 ? '' : 'S'}`, f.x1 - u * 3, f.y1 - u * 3); x.textAlign = 'left';
   }
 
   if (look === 'focus') {
     const col = pick(0, () => '#ffffff'), lw = Math.max(1, u * 0.22);
     const windows = [];
-    if (parts) windows.push([parts.head, custom[0] || cap1(main.cls)], [parts.feet, null]);
-    else windows.push([main, custom[0] || cap1(main.cls)]);
+    windows.push([fields[0].region, textFor(fields[0])]);
+    if (parts) windows.push([parts.feet, null]);
     objs.slice(1).filter(ob => ob.cls !== 'person' || (ob.x1 - ob.x0) * (ob.y1 - ob.y0) < 0.06).slice(0, 2).forEach(ob => windows.push([ob, null]));
     windows.forEach(([b, label], i) => {
       const r = toPx(b, W, H), pad = u * 0.8; r.x0 -= pad; r.y0 -= pad; r.x1 += pad; r.y1 += pad;
