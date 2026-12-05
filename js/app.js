@@ -944,8 +944,11 @@ let hudEditorMotion;
 const hudControlLabels = Object.fromEntries($$('.hud-controls button').map(button => [button.dataset.control, button.getAttribute('aria-label')]));
 const looksActive = () => app.dataset.tab === 'distress';
 const textureControlsActive = () => app.dataset.tab === 'texture' || app.dataset.tab === 'adjust';
-const hudUsesIslands = () => looksActive() || textureControlsActive();
-const hudSource = id => $(looksActive() && id !== 'opacity' ? '#d_' + id : '#' + id);
+const customHud = () => ['edit', 'styles'].includes(app.dataset.tab);
+const hudUsesIslands = () => looksActive() || textureControlsActive() || customHud();
+const dummyRange = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 100, value: 0 });
+const hudSource = id => customHud() ? ($(app.dataset.tab === 'edit' ? '#e_' + id : '#st_' + id) || dummyRange)
+  : $(looksActive() && id !== 'opacity' ? '#d_' + id : '#' + id);
 
 function syncHud() {
   const looking = looksActive();
@@ -992,6 +995,7 @@ function syncHud() {
   $('#railBlendName').textContent = $('#paneBlendName').textContent = modeByKey(S.mode).label;
   $('#sheetSelection').textContent = app.dataset.tab === 'adjust' ? (S.tex?.name || '')
     : app.dataset.tab === 'styles' ? styleSelection() : selection;
+  syncCustomHud();
 }
 
 function hudReadoutValue() {
@@ -1623,6 +1627,8 @@ function bindEdit() {
   $('#cropFlip').onclick = () => { S.edit.flip = !S.edit.flip; syncEditUI(); editSoon(0); };
   $('#editReset').onclick = () => { resetEditState(); editSoon(0); };
   $('#cropAnchor').append(...anchorButtons(() => { syncEditUI(); editSoon(0); }));
+  // runs after the shared ruler's own handler, so Edit and Styles show their own readout
+  $('#hudOpacity').addEventListener('input', () => { if (customHud()) syncCustomHud(); });
   syncEditUI();
 }
 function applyEdit() {
@@ -1748,54 +1754,101 @@ function dockCard(id, label, icon, val, on) {
   b.querySelector('span').textContent = label; b.querySelector('small').textContent = val || '';
   return b;
 }
-function renderDock() {
-  const d = $('#dock'); if (!d) return;
-  if (!phone() || !['edit', 'styles'].includes(app.dataset.tab)) { d.replaceChildren(); return; }
-  d.replaceChildren();
-  const row = cls => { const r = document.createElement('div'); r.className = 'dock-row ' + cls; return r; };
-  const note = text => Object.assign(document.createElement('p'), { className: 'caption dock-ctl', textContent: text });
-  if (app.dataset.tab === 'edit') {
-    // tools on the right rail, the chosen tool's control at the bottom
-    const t = EDIT_TOOLS.find(t => t.id === dockSel.edit) || EDIT_TOOLS[0];
-    const valOf = tool => tool.show ? tool.show() : S.edit[tool.id] ? signed(S.edit[tool.id]) : '';
-    const list = $('#editRailList'); list.replaceChildren();
-    for (const tool of EDIT_TOOLS) {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'rail-item edit-tool' + (tool.id === t.id ? ' on' : ''); b.dataset.id = tool.id;
-      b.innerHTML = `<span class="rt-thumb"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[tool.id]}</svg></span><span class="rt-label"></span><small class="rt-val"></small>`;
-      b.querySelector('.rt-label').textContent = tool.label; b.querySelector('.rt-val').textContent = valOf(tool);
-      b.onclick = () => { if (tool.type === 'action') { tool.run(); syncEditUI(); editSoon(0); } else dockSel.edit = tool.id; renderDock(); };
-      list.appendChild(b);
+// Edit and Styles: presets on the right rail, their settings in the Looks control island
+const HUD_ICON = {
+  opacity: '<path d="M12 3C8 8 5 11 5 15a7 7 0 0 0 14 0c0-4-3-7-7-12Z"/><path d="M5 15h14"/>',
+  zoom: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M8 10.5h5M10.5 8v5"/>',
+  anchor: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/>',
+  exp: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  con: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor" stroke="none"/>',
+  sat: '<path d="M12 3.5s6 6.6 6 10.5a6 6 0 0 1-12 0c0-3.9 6-10.5 6-10.5z"/><path d="M12 9v9"/>',
+  warm: '<path d="M10 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
+  bloom: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7" stroke-dasharray="2 2.5"/>',
+  soft: '<circle cx="12" cy="12" r="7" opacity=".45"/><circle cx="12" cy="12" r="4"/>',
+  palette: '<circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><circle cx="12" cy="16" r="3"/>',
+  color: '<circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><circle cx="12" cy="16" r="3"/>',
+  density: '<path d="M5 5h3v3H5zM11 5h3v3h-3zM17 5h2v3h-2zM5 11h3v3H5zM11 11h3v3h-3zM5 17h3v2H5z"/>',
+  ink: '<path d="M12 3C8 8 5 11 5 15a7 7 0 0 0 14 0c0-4-3-7-7-12Z"/>',
+  grid: '<path d="M4 8h16M4 16h16M8 4v16M16 4v16"/>',
+  amount: '<circle cx="8" cy="10" r="4"/><circle cx="16" cy="14" r="3"/><circle cx="15" cy="6" r="1.5"/>',
+  bleed: '<path d="M6 4h12v6c0 2-2 2-2 4s1 3 1 5M10 10c0 2-1 3-1 6"/>',
+  letters: '<path d="M5 19 10 5h1l5 14M7 14h7"/><path d="M17 15h3"/>',
+  look: '<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/>',
+  backdrop: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/>',
+  closeups: '<rect x="3" y="3" width="11" height="11" rx="1"/><circle cx="16.5" cy="16.5" r="4"/><path d="m19.5 19.5 2 2"/>',
+  labels: '<path d="M5 6h14M12 6v13M9 19h6"/>',
+  title: '<path d="M5 6h14M12 6v13M9 19h6"/>',
+  remove: '<path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13"/>',
+  dot: '<circle cx="12" cy="12" r="3"/>',
+};
+const EDIT_PROPS = [
+  { id: 'exp', label: 'Exposure', type: 'range', signed: true }, { id: 'con', label: 'Contrast', type: 'range', signed: true },
+  { id: 'sat', label: 'Saturation', type: 'range', signed: true }, { id: 'warm', label: 'Warmth', type: 'range', signed: true },
+  { id: 'zoom', label: 'Zoom', type: 'range' }, { id: 'anchor', label: 'Position', type: 'anchor' },
+];
+function customProps() {
+  if (app.dataset.tab === 'edit') return EDIT_PROPS;
+  const l = editLayer(); if (!l) return [];
+  const def = styleDef(l.key);
+  return [{ id: 'opacity', label: 'Intensity', type: 'range' }, ...def.controls, { id: 'remove', label: `Remove ${def.label}`, type: 'action', run: () => removeStyle(def.key) }];
+}
+function customValue(p) {
+  if (app.dataset.tab === 'edit') return null;
+  return styleOpts[styleEdit][p.id];
+}
+function customSet(p, v, rebuild) {
+  if (app.dataset.tab === 'edit') { syncEditUI(); editSoon(0); syncCustomHud(true); return; }
+  const o = styleOpts[styleEdit]; o[p.id] = v; if (p.sets?.[v]) Object.assign(o, p.sets[v]);
+  rebuildStyle(styleEdit, p.type === 'text' ? 450 : 0);
+  if (rebuild) renderStyleControls();
+}
+function syncCustomHud(force = false) {
+  const on = customHud(), box = $('#customHudControls'), alt = $('#hudAlt');
+  box.hidden = !on;
+  if (!on) { alt.hidden = true; $('.hud-slider').hidden = $('#hudReadout').hidden = false; return; }
+  const props = customProps();
+  const sig = app.dataset.tab + '|' + (styleEdit || '') + '|' + props.map(p => p.id).join();
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig; box.replaceChildren();
+    for (const p of props) {
+      const b = document.createElement('button'); b.type = 'button';
+      if (p.type === 'action') { b.dataset.action = p.id; b.onclick = p.run; } else { b.dataset.control = p.id; b.setAttribute('aria-controls', 'hudEditor'); }
+      b.setAttribute('aria-label', p.label); b.title = p.label;
+      b.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24">${HUD_ICON[p.id] || HUD_ICON.dot}</svg>`;
+      box.appendChild(b);
     }
-    d.appendChild(t.type === 'action' ? note('Pick a tool on the right.')
-      : dockControl(t, t.get ? t.get() : S.edit[t.id], (v, rebuild) => {
-        if (t.set) t.set(v); else if (t.type === 'range') S.edit[t.id] = v;
-        syncEditUI(); editSoon(rebuild ? 0 : 250);
-        if (rebuild) renderDock(); else { const c = list.querySelector(`[data-id="${t.id}"] .rt-val`); if (c) c.textContent = valOf(t); }
-      }));
-  } else {
-    // styles stay on their rail; the one being edited shows its settings here
-    const layer = editLayer();
-    if (layer) {
-      const def = styleDef(layer.key), o = styleOpts[def.key];
-      const props = [{ id: 'opacity', label: 'Intensity', type: 'range', def: Math.round(def.opacity * 100), pct: true }, ...def.controls];
-      const p = props.find(c => c.id === dockSel.styles) || props[0]; dockSel.styles = p.id;
-      const pills = row('dock-props');
-      props.forEach(c => { const b = document.createElement('button'); b.type = 'button'; b.textContent = c.label; b.classList.toggle('on', c === p);
-        b.onclick = () => { dockSel.styles = c.id; renderDock(); }; pills.appendChild(b); });
-      const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'pill-remove'; rm.textContent = `Remove ${def.label}`;
-      rm.onclick = () => removeStyle(def.key); pills.appendChild(rm);
-      const value = p.id === 'opacity' ? Math.round(layer.opacity * 100) : o[p.id];
-      d.appendChild(dockControl({ ...p, pct: p.type === 'range' }, value, (v, rebuild) => {
-        if (p.id === 'opacity') { layer.opacity = v / 100; composeSoon(); return; }
-        o[p.id] = v; if (p.sets?.[v]) Object.assign(o, p.sets[v]);
-        rebuildStyle(def.key, p.type === 'range' ? 220 : p.type === 'text' ? 450 : 0);
-        if (rebuild) renderStyleControls();
-      }));
-      d.appendChild(pills);                              // like Looks: the control on top, its settings underneath
-    } else d.appendChild(note('Pick a style on the right. Tap another to stack them, tap one again to shuffle.'));
   }
-  // rails sit above the panel, the way they sit above the Looks controls
-  requestAnimationFrame(() => app.style.setProperty('--dock-h', d.offsetHeight + 'px'));
+  const p = props.find(p => p.id === hudActiveControl && p.type !== 'action') || props.find(p => p.type !== 'action');
+  $('#hudEditor').hidden = !p;
+  if (!p) return;
+  if (p.id !== hudActiveControl) { hudActiveControl = p.id; syncHud(); return; }
+  $$('#customHudControls button[data-control]').forEach(b => b.setAttribute('aria-expanded', String(b.dataset.control === p.id)));
+  const isRange = p.type === 'range';
+  $('.hud-slider').hidden = $('#hudReadout').hidden = !isRange; alt.hidden = isRange;
+  if (isRange) {
+    $('#hudLabel').textContent = p.label;
+    const v = +$('#hudOpacity').value; $('#hudReadout').textContent = p.signed ? signed(v) : v + '%';
+  } else {
+    const key = sig + '|' + p.id;
+    if (force || alt.dataset.key !== key) { alt.dataset.key = key; alt.replaceChildren(dockControl(p, customValue(p), (v, rebuild) => customSet(p, v, rebuild))); }
+  }
+}
+function aspectThumb(v) {
+  const r = v === 'orig' ? (S.orig ? S.orig.w / S.orig.h : 1.5) : +v, w = r >= 1 ? 26 : 26 * r, h = r >= 1 ? 26 / r : 26;
+  return `<span class="rt-thumb aspect-thumb"><i style="width:${w | 0}px;height:${h | 0}px"></i></span>`;
+}
+function renderDock() {
+  if (app.dataset.tab === 'edit') {
+    const list = $('#editRailList'); list.replaceChildren();
+    const item = (html, label, on, onclick) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'rail-item edit-tool' + (on ? ' on' : '');
+      b.innerHTML = html + '<span class="rt-label"></span>'; b.querySelector('.rt-label').textContent = label; b.onclick = onclick; list.appendChild(b); };
+    for (const [v, label] of ASPECTS) item(aspectThumb(v), label, String(S.edit.aspect) === v, () => { S.edit.aspect = v === 'orig' ? 'orig' : +v; S.edit.panx = S.edit.pany = 0; syncEditUI(); editSoon(0); renderDock(); });
+    const act = (id, label, on, run) => item(`<span class="rt-thumb"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[id]}</svg></span>`, label, on, () => { run(); syncEditUI(); editSoon(0); renderDock(); });
+    act('rot', S.edit.rot ? `Rotate ${S.edit.rot}°` : 'Rotate', false, () => { S.edit.rot = (S.edit.rot + 90) % 360; });
+    act('flip', 'Flip', S.edit.flip, () => { S.edit.flip = !S.edit.flip; });
+    act('reset', 'Reset', false, () => resetEditState());
+  }
+  syncHud();
 }
 addEventListener('resize', () => renderDock());
 
