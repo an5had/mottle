@@ -1364,7 +1364,7 @@ function bind() {
     $('#returnRail').focus({ preventScroll: true });
   };
   $('#returnRail').onclick = () => {
-    const tab = selectedTool();
+    const tab = app.dataset.tab === 'adjust' ? 'texture' : app.dataset.tab;
     switchTab(tab);
     const settingsButton = { texture: '#textureSettings', blend: '#blendSettings', distress: '#printSettings', styles: '#styleSettings' }[tab];
     $(settingsButton).focus({ preventScroll: true });

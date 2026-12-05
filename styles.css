@@ -818,10 +818,6 @@ html.standalone .ob { position: absolute; }
 .popover.glass { background: #1d1c1d; }
 .popover .seg-thumb { background: #41372e; }
 
-@media (max-width: 820px) and (max-height: 500px) {
-  :is(.blend-rail,.print-rail,.style-rail).tex-rail { bottom: 73px; }
-}
-
 /* Paper swatches, a satin tool plate and an inset numeric readout. */
 .settings-pane .swatch i {
   background-image: url("textures/paper-stock.webp") !important;
@@ -1112,6 +1108,14 @@ html.standalone .ob { position: absolute; }
   .app.rail-open:has(.island-hud:not([hidden])) :is(#texRail, #printRail, #editRail, #styleRail) {
     bottom: clamp(132px, calc(var(--hud-editor-height, 54px) + 78px), 52%);
   }
+}
+@media (max-width: 820px) and (max-height: 500px) and (orientation: landscape) {
+  .view-toggle { left: max(10px, var(--safe-l)); right: auto; }
+  .tex-rail, .app.rail-open:has(.island-hud:not([hidden])) :is(#texRail, #printRail, #editRail, #styleRail) {
+    top: 10px;
+    bottom: 10px;
+  }
+  .app.rail-open .hud.island-hud { --tools-gutter: max(calc(max(8px, var(--safe-r)) + 90px), var(--safe-l)); }
 }
 
 /* Layouts */
@@ -1456,4 +1460,25 @@ html.standalone .layout-workspace { position: absolute; height: 100lvh; }
   .topbar .brand { gap: 6px; }
   .layout-workspace[open] { grid-template-columns: minmax(0, 1fr) calc(72px + var(--safe-r)); }
   .layout-photo-actions button { font-size: 12px; padding-inline: 8px; }
+}
+@media (max-width: 820px) and (max-height: 500px) and (orientation: landscape) {
+  .layout-workspace[open] { grid-template-columns: minmax(0, 1fr) calc(116px + var(--safe-r)); }
+  .layout-rail { grid-area: 2 / 2 / 5 / 3; margin-bottom: max(9px, var(--safe-b)); }
+  .layout-controls { grid-column: 1; padding-right: 0; }
+  .layout-surface {
+    grid-column: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    padding-block: 7px;
+    padding-right: 8px;
+  }
+  .layout-surface > .layout-section-head { grid-column: 1 / -1; margin: 0; }
+  .layout-surface-row { grid-area: 2 / 2; margin: 0; align-self: start; }
+  #layoutBackgroundTitle { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .layout-ratio-custom { grid-area: 3 / 1 / 4 / -1; margin: 0; }
+  .layout-ratio-custom label { display: flex; align-items: center; gap: 6px; }
+  .layout-ratio-custom input { min-width: 0; margin: 0; }
+  .layout-library .layout-imports { flex-direction: row; }
+  .layout-library .layout-action { flex: 1; min-width: 0; }
 }
