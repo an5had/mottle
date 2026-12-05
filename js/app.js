@@ -69,10 +69,12 @@ const params = (over = {}) => ({
 });
 
 // ---------------- helpers ----------------
+const scaledDimension = (dimension, ratio) => Math.max(1, Math.round(dimension * ratio));
+
 function downscale(src, w, h, max) {
   const k = Math.min(1, max / Math.max(w, h));
   const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  c.width = scaledDimension(w, k); c.height = scaledDimension(h, k);
   const ctx = c.getContext('2d', { willReadFrequently: true });
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(src, 0, 0, c.width, c.height);
@@ -115,18 +117,23 @@ function requestRender() { if (!raf) raf = requestAnimationFrame(() => { raf = 0
 function render() {
   if (!S.base) return;
   const wrap = $('#canvasWrap').getBoundingClientRect();
+  if (!wrap.width || !wrap.height) return;
   const k = Math.min(wrap.width / S.base.w, wrap.height / S.base.h);
   const cssW = Math.max(1, Math.floor(S.base.w * k)), cssH = Math.max(1, Math.floor(S.base.h * k));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   let pw, ph;
   if (S.zoom) {
-    const z = S.zoom.z, hw = 0.5 / z;
+    const z = Math.max(1, Math.max(S.base.prev.width, S.base.prev.height) / (Math.max(cssW, cssH) * dpr));
+    S.zoom.z = z;
+    const hw = 0.5 / z;
     S.zoom.cx = Math.min(1 - hw, Math.max(hw, S.zoom.cx)); S.zoom.cy = Math.min(1 - hw, Math.max(hw, S.zoom.cy));
     S.view = [S.zoom.cx - hw, S.zoom.cy - hw, S.zoom.cx + hw, S.zoom.cy + hw];
     pw = Math.round(cssW * dpr); ph = Math.round(cssH * dpr);
   } else {
     S.view = null;
-    pw = Math.min(S.base.pw, Math.round(cssW * dpr)); ph = Math.round(pw * S.base.h / S.base.w);
+    const previewScale = Math.min(k * dpr, S.base.prev.width / S.base.w, S.base.prev.height / S.base.h);
+    pw = scaledDimension(S.base.w, previewScale);
+    ph = scaledDimension(S.base.h, previewScale);
   }
   view.style.width = cssW + 'px'; view.style.height = cssH + 'px';
   R.render(params(), pw, ph);
@@ -173,25 +180,21 @@ function bindLoupe() {
   });
   ['pointerup', 'pointercancel'].forEach(ev => loupe.addEventListener(ev, () => last = null));
 }
-function cssFit() {
-  const wrap = $('#canvasWrap').getBoundingClientRect();
-  return Math.min(wrap.width / S.base.w, wrap.height / S.base.h) * S.base.w;
-}
-// Toggle a true 1:1 view (one image pixel per screen pixel) at the tapped point.
+// Show the available source detail at one image pixel per rendered pixel.
 function toggleZoom(clientX, clientY) {
   if (!S.base) return;
   if (S.zoom) { S.zoom = null; $('#zoomBadge').classList.remove('on'); requestRender(); return; }
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const z = Math.max(2, S.base.w / (cssFit() * dpr));
   const r = view.getBoundingClientRect();
-  // make sure the preview has real pixels to show
-  const maxUp = Math.min(R.maxSize, isMobile ? 4096 : 8192);
-  if (S.base.pw < Math.min(S.base.w, maxUp)) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const maxUp = Math.min(exportScale().max, isMobile ? 4096 : 8192);
+  if (maxUp <= Math.max(r.width, r.height) * dpr) { toast('Already showing every pixel of this photo'); return; }
+  if (Math.max(S.base.prev.width, S.base.prev.height) < Math.round(maxUp)) {
     const hi = downscale(S.base.src, S.base.w, S.base.h, maxUp);
-    R.setBase(hi, S.base.w, S.base.h); S.base.pw = hi.width; S.base.prev = hi;
+    R.setBase(hi, S.base.w, S.base.h);
+    S.base.prev = hi;
   }
-  S.zoom = { z, cx: (clientX - r.left) / r.width, cy: (clientY - r.top) / r.height };
-  $('#zoomBadge').textContent = Math.round(z * dpr * cssFit() / S.base.w * 100) + '%';
+  S.zoom = { z: 1, cx: (clientX - r.left) / r.width, cy: (clientY - r.top) / r.height };
+  $('#zoomBadge').textContent = '100%';
   $('#zoomBadge').classList.add('on');
   requestRender();
 }
@@ -219,7 +222,8 @@ function setPhoto(src, w, h, name) {
   R.setBase(prev, w, h);
   const small = downscale(src, w, h, isMobile ? 768 : 1024);
   TR.setBase(small, w, h);
-  S.base = { src, w, h, pw: prev.width, prev, name };
+  S.base?.src.close?.();
+  S.base = { src, w, h, prev, name };
   ++texSugToken; trLock = false; S.recs = null; $('#sugTexWrap').hidden = true; buildRail();
   $('#btnCompare').disabled = $('#btnExport').disabled = false;
   const s64 = downscale(src, w, h, 64);
@@ -264,7 +268,7 @@ async function suggestTextures(reshuffle = false) {
 }
 function previewSize({ w, h }, longest) {
   const scale = longest / Math.max(w, h);
-  return [Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale))];
+  return [scaledDimension(w, scale), scaledDimension(h, scale)];
 }
 const pixelsOf = (src, w, h, max) => { const c = downscale(src, w, h, max); return [c.getContext('2d').getImageData(0, 0, c.width, c.height).data, c.width, c.height]; };
 const texProfiles = new Map();
@@ -1006,7 +1010,7 @@ function bind() {
   $('#btnExport').onclick = () => {
     if (!S.base) return;
     const { k } = exportScale();
-    $('#exportInfo').textContent = `${Math.round(S.base.w * k)} × ${Math.round(S.base.h * k)} px · ${k === 1 ? 'full resolution' : 'device export limit'}`;
+    $('#exportInfo').textContent = `${scaledDimension(S.base.w, k)} × ${scaledDimension(S.base.h, k)} px · ${k === 1 ? 'full resolution' : 'device export limit'}`;
     pop.classList.add('on'); bd.classList.add('on'); layoutSeg($('#fmtSeg'));
     if (shareMode) prepare();
   };
@@ -1085,11 +1089,7 @@ function bindStageGestures() {
   let start = null;
   let lastTap = { t: 0, x: 0, y: 0 };
   wrap.addEventListener('pointerdown', e => {
-    if (e.pointerType !== 'mouse') {
-      const now = performance.now();
-      if (now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) { toggleZoom(e.clientX, e.clientY); lastTap.t = 0; return; }
-      lastTap = { t: now, x: e.clientX, y: e.clientY };
-    }
+    if (e.target !== view) return;
     if (!S.tex && !S.zoom) return;
     wrap.setPointerCapture(e.pointerId);
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1118,22 +1118,41 @@ function bindStageGestures() {
     if (now.n > 1 && start.d > 0) S.scaleMul = clampScale(start.s * now.d / start.d);
     syncControls(); requestRender();
   });
-  let down = null, tapTimer = 0;
-  wrap.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; clearTimeout(tapTimer); }, true);
+  let down = null, tapTimer = 0, lastTouch = 0;
+  wrap.addEventListener('pointerdown', e => {
+    if (e.target !== view || e.pointerType === 'mouse') return;
+    lastTouch = performance.now();
+    clearTimeout(tapTimer);
+    if (!e.isPrimary) { down = null; lastTap.t = 0; return; }
+    down = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+  }, true);
   wrap.addEventListener('pointerup', e => {
-    if (!down || e.pointerType === 'mouse') return;
-    const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 && performance.now() - down.t < 350;
+    if (down?.id !== e.pointerId) return;
+    const now = performance.now();
+    const still = Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8 && now - down.t < 350;
     down = null;
-    if (still && toolsOpen() && phone())
-      tapTimer = setTimeout(() => { if (!S.zoom) setSheet(false); }, 320);   // waits out a double-tap
+    if (!still) { lastTap.t = 0; return; }
+    if (lastTap.t && now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) {
+      lastTap.t = 0;
+      toggleZoom(e.clientX, e.clientY);
+      return;
+    }
+    lastTap = { t: now, x: e.clientX, y: e.clientY };
+    if (toolsOpen() && phone()) tapTimer = setTimeout(() => { if (!S.zoom) setSheet(false); }, 320);
   });
+  wrap.addEventListener('pointercancel', () => { down = null; lastTap.t = 0; });
   const end = e => {
     if (!pts.delete(e.pointerId)) return;
     start = snapshot();
     if (!pts.size) { wrap.classList.remove('dragging'); drawModeThumbs(); }
   };
-  ['pointerup', 'pointercancel'].forEach(ev => wrap.addEventListener(ev, end));
-  wrap.addEventListener('dblclick', e => toggleZoom(e.clientX, e.clientY));
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => wrap.addEventListener(ev, end));
+  wrap.addEventListener('dblclick', e => {
+    // touch double-taps are handled on pointerup; Safari has no sourceCapabilities, so also ignore
+    // any dblclick that follows a recent touch, or the view would zoom in and straight back out
+    if (e.target !== view || e.sourceCapabilities?.firesTouchEvents || performance.now() - lastTouch < 800) return;
+    toggleZoom(e.clientX, e.clientY);
+  });
   let wheelEnd;
   wrap.addEventListener('wheel', e => {
     if (!S.tex || S.zoom) return;
@@ -1207,7 +1226,8 @@ function drawLookThumbs() {
     // a square crop from the centre of the photo, rendered at a size where the screen is visible
     const SZ = 168;
     // a loupe: ~1:1.5 detail crop from the centre, rendered with the look's real parameters
-    const span = Math.min(1, SZ * 1.6 / S.base.w), spanY = span * S.base.w / S.base.h;
+    const cropSize = Math.min(SZ * 1.6, S.base.w, S.base.h);
+    const span = cropSize / S.base.w, spanY = cropSize / S.base.h;
     const viewSq = [0.5 - span / 2, 0.5 - spanY / 2, 0.5 + span / 2, 0.5 + spanY / 2];
     for (const l of LOOKS) {
       const cv = document.querySelector(`.look[data-key="${l.key}"] canvas`);
@@ -1249,7 +1269,7 @@ function exportScale() {
 }
 async function exportImage() {
   const { k, max } = exportScale();
-  const w = Math.round(S.base.w * k), h = Math.round(S.base.h * k);
+  const w = scaledDimension(S.base.w, k), h = scaledDimension(S.base.h, k);
   const c = document.createElement('canvas');
   const ER = new BlendRenderer(c);
   ER.setBase(k < 1 ? downscale(S.base.src, S.base.w, S.base.h, max) : S.base.src, S.base.w, S.base.h);
