@@ -12,11 +12,13 @@ export const STYLES = [
       { id: 'palette', label: 'Colour', type: 'chips', def: 'photo', options: [['photo', 'Photo'], ['candy', 'Candy'], ['acid', 'Acid'], ['dusk', 'Dusk']] },
     ] },
   { key: 'micro', label: 'Micrographics', mode: 'normal', opacity: 0.9,
-    blurb: 'Hairline grids, tiny icons and technical labels, kept off your subject.',
+    blurb: 'Hairline grids, title lockups, tiny icons and technical labels, kept off your subject.',
     controls: [
+      { id: 'look', label: 'Look', type: 'chips', def: 'mix', options: [['mix', 'Mix'], ['lockup', 'Lockups'], ['spec', 'Spec sheet']] },
       { id: 'density', label: 'Density', type: 'range', def: 50 },
       { id: 'ink', label: 'Ink', type: 'chips', def: 'auto', options: [['auto', 'Auto'], ['black', 'Black'], ['white', 'White'], ['signal', 'Signal']] },
       { id: 'grid', label: 'Hairline grid', type: 'toggle', def: true },
+      { id: 'title', label: 'Title', type: 'text', def: '', placeholder: 'Your name, brand or title' },
     ] },
   { key: 'blotch', label: 'Blotch', mode: 'multiply', opacity: 0.9,
     blurb: 'Wet ink bleeding into the paper, pooling in the shadows.',
@@ -304,6 +306,76 @@ const PHRASES = [
   ['PROCESS CMYK', '80 L/CM · 0°/15°/45°/75°'], ['NET WT 0.00 G', 'BEST BEFORE —'], ['FIG. 04', 'SCALE 1:1', 'DO NOT SCALE DRAWING'],
   ['STORE BELOW 25 °C', 'AVOID DIRECT LIGHT'], ['INPUT 5V ⎓ 2A', 'GND · VCC · SIG'], ['BATCH 0427', 'QC PASSED'],
 ];
+
+// ---- lockups: title bars, badges and marks in the manner of streetwear and studio branding ----
+const SYM = {
+  globe(x, cx, cy, r) { x.beginPath(); x.arc(cx, cy, r, 0, 6.29); x.moveTo(cx + r * .45, cy); x.ellipse(cx, cy, r * .45, r, 0, 0, 6.29);
+    x.moveTo(cx, cy - r); x.lineTo(cx, cy + r); x.moveTo(cx - r, cy); x.lineTo(cx + r, cy);
+    const k = r * .62; x.moveTo(cx - r * .8, cy - k); x.lineTo(cx + r * .8, cy - k); x.moveTo(cx - r * .8, cy + k); x.lineTo(cx + r * .8, cy + k); x.stroke(); },
+  sparkle(x, cx, cy, r) { x.beginPath(); x.moveTo(cx, cy - r);
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) x.quadraticCurveTo(cx, cy, cx + dx * r, cy + dy * r);
+    x.fill(); },
+  flower(x, cx, cy, r) { x.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; x.moveTo(cx + Math.cos(a) * r * .55 + r * .38, cy + Math.sin(a) * r * .55); x.arc(cx + Math.cos(a) * r * .55, cy + Math.sin(a) * r * .55, r * .38, 0, 6.29); } x.fill(); },
+  target(x, cx, cy, r) { x.beginPath(); x.arc(cx, cy, r * .6, 0, 6.29); x.moveTo(cx - r, cy); x.lineTo(cx - r * .3, cy); x.moveTo(cx + r * .3, cy); x.lineTo(cx + r, cy);
+    x.moveTo(cx, cy - r); x.lineTo(cx, cy - r * .3); x.moveTo(cx, cy + r * .3); x.lineTo(cx, cy + r); x.stroke(); },
+  orbit(x, cx, cy, r) { x.beginPath(); x.ellipse(cx, cy, r, r * .42, -0.5, 0, 6.29); x.moveTo(cx + r * .5, cy); x.arc(cx, cy, r * .5, 0, 6.29); x.stroke(); },
+  cross(x, cx, cy, r) { const k = r * .32; x.beginPath(); x.moveTo(cx - k, cy - r); x.lineTo(cx + k, cy - r); x.lineTo(cx + k, cy - k); x.lineTo(cx + r, cy - k); x.lineTo(cx + r, cy + k);
+    x.lineTo(cx + k, cy + k); x.lineTo(cx + k, cy + r); x.lineTo(cx - k, cy + r); x.lineTo(cx - k, cy + k); x.lineTo(cx - r, cy + k); x.lineTo(cx - r, cy - k); x.lineTo(cx - k, cy - k); x.closePath(); x.fill(); },
+};
+const LOCK_WORDS = ['ALGORITHMICALLY GENERATED', 'ARCHITECTS OF THE UNSEEN', 'BEYOND THE SURFACE', 'BUILT FROM LIGHT', 'ONE OF ONE', 'PRINTED MATTER', 'FIELD NOTES', 'STAND CLEAR FROM THIS AREA'];
+const LOCK_TAGS = ['TXT2IMG', 'RAW', 'V2.3', 'ARCHIVE', 'FILM', 'PHOTO', '1 OF 1', 'SD 1.2'];
+function lockups(x, { u, lw, rand, W, H, title, year, id }) {
+  const SANSB = n => `700 ${n}px ${SANS}`, mono = n => `${n}px ${MONO}`;
+  const pickOf = a => a[(rand() * a.length) | 0];
+  const fit = (s, L) => ({ x0: clamp(s.x, u * 3, Math.max(u * 3, W - L - u * 3)), y0: clamp(s.y, u * 3, H - u * 12) });
+  const hatch = (x0, y0, L, h, gap) => { x.save(); x.beginPath(); x.rect(x0, y0, L, h); x.clip(); x.beginPath();
+    for (let p = x0 - h; p < x0 + L; p += gap) { x.moveTo(p, y0 + h); x.lineTo(p + h, y0); } x.lineWidth = gap * .45; x.stroke(); x.restore(); };
+  const knock = (fn) => { x.save(); x.globalCompositeOperation = 'destination-out'; fn(); x.restore(); };
+  return [
+    (s, ink) => {                      // title bar: a filled cell with a globe, the title, a hatched tail
+      const h = u * 3.4, L = Math.max(s.w, u * 26), { x0, y0 } = fit(s, L);
+      x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = lw * 1.6; x.strokeRect(x0, y0, L, h);
+      x.fillRect(x0, y0, h, h); knock(() => { x.lineWidth = lw * 1.4; SYM.globe(x, x0 + h / 2, y0 + h / 2, h * .32); });
+      x.font = SANSB(u * 1.5); x.textBaseline = 'middle'; x.fillText(`${title} × ${year}`.slice(0, 26), x0 + h + u * .9, y0 + h / 2 + u * .05);
+      hatch(x0 + L * .74, y0 + u * .6, L * .26 - u * .6, h - u * 1.2, u * .7); x.textBaseline = 'top';
+    },
+    (s, ink) => {                      // studio mark: big © title, a mono stack, a row of dots
+      const L = Math.max(s.w, u * 24), { x0, y0 } = fit(s, L);
+      x.fillStyle = ink; x.strokeStyle = ink; x.font = SANSB(u * 3); x.fillText(`©${title}`.slice(0, 16), x0, y0);
+      x.font = mono(u * .95); [pickOf(LOCK_WORDS), `NO.${id} · V2.${(rand() * 9) | 0}`, `[ Y ${year} ]`].forEach((t, i) => x.fillText(t, x0 + u * .2, y0 + u * 3.9 + i * u * 1.3));
+      for (let i = 0, px = x0 + u * .4; i < 7; i++) { const r = u * (.55 - Math.abs(i - 3) * .09); x.beginPath(); x.ellipse(px + r, y0 + u * 8.6, r * (i % 3 ? 1 : .55), r * 1.2, 0, 0, 6.29); x.fill(); px += r * 2 + u * .55; }
+    },
+    (s, ink) => {                      // caution plate: a big number, hazard stripes and a mono caption
+      const L = Math.max(s.w, u * 20), { x0, y0 } = fit(s, L);
+      x.fillStyle = ink; x.strokeStyle = ink; x.font = SANSB(u * 5); x.fillText(String(1 + (rand() * 98 | 0)).padStart(2, '0'), x0 - u * .3, y0);
+      const hy = y0 + u * 5.6; hatch(x0, hy, L, u * 2.4, u * 1.3);
+      x.font = mono(u * .9); x.fillText(pickOf(LOCK_WORDS), x0, hy + u * 3);
+    },
+    (s, ink) => {                      // bracketed sector tag with a tiny barcode
+      const L = Math.max(s.w * .9, u * 18), h = u * 4.4, { x0, y0 } = fit(s, L), k = u * 1.3;
+      x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = lw * 2; x.beginPath();
+      for (const [cx, cy, dx, dy] of [[x0, y0, 1, 1], [x0 + L, y0, -1, 1], [x0, y0 + h, 1, -1], [x0 + L, y0 + h, -1, -1]]) { x.moveTo(cx + dx * k, cy); x.lineTo(cx, cy); x.lineTo(cx, cy + dy * k); }
+      x.stroke(); x.font = SANSB(u * 1.9); x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText(`SECTOR ${String(1 + (rand() * 9 | 0)).padStart(2, '0')}`, x0 + L / 2, y0 + h / 2 + u * .1); x.textAlign = 'left'; x.textBaseline = 'top';
+      for (let px = x0, i = 0; px < x0 + L * .45; i++) { const bw = u * (.1 + (rand() * 3 | 0) * .1); if (rand() > .35) x.fillRect(px, y0 - u * 1.6, bw, u * 1); px += bw + u * .1; }
+    },
+    (s, ink) => {                      // pill tag, an arrow and a sparkle
+      const L = Math.max(s.w, u * 20), h = u * 2.6, { x0, y0 } = fit(s, L), tag = pickOf(LOCK_TAGS);
+      x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = lw * 1.6; x.font = SANSB(u * 1.25);
+      const tw = x.measureText(tag).width + u * 2.2;
+      x.beginPath(); x.roundRect(x0, y0, tw, h, h / 2); x.stroke(); x.textBaseline = 'middle'; x.fillText(tag, x0 + u * 1.1, y0 + h / 2 + u * .05);
+      x.font = mono(u * 1); x.fillText(`${title} / ${year}`.slice(0, 22), x0 + tw + u * 1, y0 + h / 2); x.textBaseline = 'top';
+      const ay = y0 + h + u * 1.8; x.beginPath(); x.moveTo(x0, ay); x.lineTo(x0 + L * .8, ay); x.moveTo(x0 + L * .8 - u, ay - u * .8); x.lineTo(x0 + L * .8, ay); x.lineTo(x0 + L * .8 - u, ay + u * .8); x.stroke();
+      SYM.sparkle(x, x0 + L * .8 + u * 2.4, ay, u * 1.3);
+    },
+    (s, ink) => {                      // a short row of marks
+      const { x0, y0 } = fit(s, u * 18), keys = Object.keys(SYM).sort(() => rand() - .5).slice(0, 4);
+      x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = lw * 1.6;
+      keys.forEach((k, i) => SYM[k](x, x0 + u * 1.6 + i * u * 4.2, y0 + u * 1.6, u * 1.5));
+      x.font = mono(u * .9); x.fillText(`×× ${id} ××`, x0, y0 + u * 4);
+    },
+  ];
+}
 const MICRO_INK = { black: '#111214', white: '#f3f0e8', signal: '#e8452c' };
 function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
   const c = canvas(W, H), x = c.getContext('2d'), S = Math.min(W, H), u = S / 100 * (thumb ? 2 : 1);
@@ -336,7 +408,8 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
     x.font = `${u * 0.9}px ${MONO}`;
     for (let i = 10, p = step * 10; p < len - u * 4; i += 10, p += step * 10) horizontal ? x.fillText(String(i), p + u * .3, u * 1.9) : x.fillText(String(i), u * 2.1, p + u * .2);
   };
-  ruler(true); ruler(false);
+  const look = o.look || 'mix';
+  if (look !== 'lockup') { ruler(true); ruler(false); }
   const reg = (cx, cy) => { x.strokeStyle = inkAt(cx / W, cy / H); x.lineWidth = lw * 1.5; x.beginPath(); x.arc(cx, cy, u * 1.4, 0, 6.29); x.moveTo(cx - u * 2.4, cy); x.lineTo(cx + u * 2.4, cy); x.moveTo(cx, cy - u * 2.4); x.lineTo(cx, cy + u * 2.4); x.stroke(); };
   reg(W - u * 5, u * 5); reg(W - u * 5, H - u * 5); reg(u * 6, H - u * 5);
 
@@ -362,6 +435,13 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
     x.font = `${fs}px ${MONO}`; lines.slice(1).forEach((t, i) => x.fillText(t, s.x, s.y + u * .7 + (i + 1) * fs * 1.35));
   };
   const nm = (name || 'UNTITLED').toUpperCase().replace(/[^A-Z0-9]+/g, '-').slice(0, 18);
+  if (look !== 'spec') {
+    const title = ((o.title || '').trim() || (name || 'Mottle').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ')).toUpperCase().slice(0, 16);
+    const kit = lockups(x, { u, lw, rand, W, H, title, year: new Date().getFullYear(), id }), order = kit.map((_, i) => i).sort(() => rand() - 0.5);
+    const n = look === 'lockup' ? Math.min(kit.length, 2 + Math.round(dens * 4)) : 1 + Math.round(dens * 1.5);
+    for (let i = 0; i < n; i++) { const sl = take(); if (!sl) break; x.save(); kit[order[i]](sl, inkAt(sl.fx, sl.fy)); x.restore(); }
+    if (look === 'lockup') return c;
+  }
   block(take(), [`MOTTLE / SPEC ${id}`, nm, `${srcW || W} × ${srcH || H} PX`, `LUM ${A.meanLum.toFixed(2)} · SAT ${A.meanSat.toFixed(2)}`], true);
   const phrases = [...PHRASES].sort(() => rand() - 0.5);
   const nBlocks = Math.round(1 + dens * 3);

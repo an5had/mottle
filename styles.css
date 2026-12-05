@@ -979,3 +979,13 @@ html.standalone .ob { position: absolute; }
 }
 .rail-item.loading .rt-thumb { animation: shimmer 1s var(--ease) infinite; }
 .switch:disabled { opacity: .35; cursor: not-allowed; }
+
+/* stacked styles: every added style is ringed, the one being edited in full accent */
+.style-card.on:not(.edit) .look-thumb { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px #8c7c69; }
+.style-card.edit span { color: var(--accent); }
+@media (max-width: 820px) {
+  .rail-item.on:not(.edit) .rt-thumb { box-shadow: 0 0 0 1px #151516, 0 0 0 2px #7a6e60; }
+  .rail-item.on:not(.edit) .rt-label::before { background: #8c7c69; }
+}
+.style-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.style-actions .btn { margin: 0 !important; }
