@@ -1005,3 +1005,41 @@ html.standalone .ob { position: absolute; }
 .edit-tools .btn { margin: 0; }
 [data-pane="edit"] .section-head { margin-top: 16px; }
 [data-pane="edit"] .section-head:first-child { margin-top: 0; }
+
+/* phone dock for Edit and Styles: the chosen card's control above a strip of cards */
+.dock { display: none; }
+.anchor-grid { display: grid; grid-template-columns: repeat(3, 38px); gap: 5px; margin-top: 6px; }
+.anchor-grid button { height: 26px; border-radius: 6px; background: var(--surface-2); }
+.anchor-grid button.on { background: var(--accent); }
+@media (max-width: 820px) {
+  .app.rail-open[data-tab="edit"] .dock, .app.rail-open[data-tab="styles"] .dock { display: flex; }
+  .app[data-tab="styles"] #styleRail { display: none !important; }
+  .dock { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 5; flex-direction: column; gap: 10px; padding: 12px 0 10px;
+    border-radius: 18px; background: #19191af4; box-shadow: inset 0 1px 0 #ffffff14, 0 4px 14px #0006; }
+  .dock-ctl { padding: 0 14px; min-height: 44px; display: flex; flex-direction: column; justify-content: center; }
+  .dock-head { display: flex; justify-content: space-between; font-size: 13px; color: #d8d2ca; margin-bottom: 4px; }
+  .dock-head output { font: 12px var(--readout); color: var(--accent); }
+  .dock .caption { margin: 0; font-size: 12.5px; color: #a9a39c; }
+  .dock .chips { margin: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .dock .chips::-webkit-scrollbar, .dock-row::-webkit-scrollbar { display: none; }
+  .dock .anchor-grid { justify-content: center; margin: 0; }
+  .dock .row-toggle.flat { padding: 4px 0; }
+  .dock .text-field { margin: 0; }
+  .dock-row { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px; scrollbar-width: none; scroll-snap-type: x proximity; }
+  .dock-props button { flex: none; min-height: 30px; padding: 0 12px; border-radius: 999px; background: #262628; color: #bdb8b2; font-size: 12.5px; }
+  .dock-props button.on { background: var(--accent-soft); color: var(--accent); }
+  .dock-card { flex: none; width: 66px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px 6px; border-radius: 12px;
+    background: #232325; color: #cfcac4; font-size: 11.5px; scroll-snap-align: start; }
+  .dock-card svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  .dock-card small { font: 10.5px var(--readout); color: #8f8a84; min-height: 12px; }
+  .dock-card.on { background: #302821; color: #f1d7b6; box-shadow: inset 0 0 0 1px var(--accent); }
+  .dock-card.thumb { width: 70px; padding: 4px 4px 6px; }
+  .dock-card .dc-thumb { width: 62px; height: 62px; border-radius: 9px; overflow: hidden; background: #1c1c1e; display: grid; place-items: center; }
+  .dock-card .dc-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .dock-card.on:not(.edit) { box-shadow: inset 0 0 0 1px #8c7c69; }
+  .dock-card.loading .dc-thumb { animation: shimmer 1s var(--ease) infinite; }
+}
+@media (max-width: 820px) {
+  /* rows with more than fit scroll sideways; the right edge fades to show there is more */
+  .dock-row, .dock .chips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); padding-right: 28px; }
+}

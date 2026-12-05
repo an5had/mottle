@@ -470,6 +470,7 @@ function buildStylesUI() {
   };
   renderStyleControls(); markStyles();
 }
+const styleThumbURL = {};
 function markStyles() {
   $$('.style-card, #styleRailList [data-key]').forEach(b => {
     const k = b.dataset.key, on = k === 'off' ? !activeStyles().length : !!S.styles[k];
@@ -511,22 +512,22 @@ function removeStyle(key) {
 function renderStyleControls() {
   const host = $('#styleControls'); host.replaceChildren();
   const layer = editLayer();
-  if (!layer) { host.innerHTML = '<p class="caption">Pick a style, then another to stack them. Each is built from your photo, on this device, and sits under your texture.</p>'; return; }
+  if (!layer) { host.innerHTML = '<p class="caption">Pick a style, then another to stack them. Each is built from your photo, on this device, and sits under your texture.</p>'; if (app.dataset.tab === 'styles') renderDock(); return; }
   const def = styleDef(layer.key), o = styleOpts[def.key];
   const el = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
   const n = activeStyles().length;
   host.appendChild(el(`<p class="caption style-blurb"></p>`)).textContent = (n > 1 ? `Editing ${def.label} · ${n} styles stacked. ` : '') + def.blurb;
-  const range = (id, label, value, oninput) => {
+  const range = (id, label, value, oninput, def0) => {
     const c = el(`<div class="control"><div class="control-head"><label for="st_${id}"></label><output id="st_${id}Val"></output></div><input type="range" id="st_${id}" min="0" max="100"></div>`);
     c.querySelector('label').textContent = label;
     const input = c.querySelector('input'), out = c.querySelector('output');
-    input.value = value; out.textContent = value + '%'; setRangeFill(input);
+    input.value = value; input.dataset.def = def0 ?? value; out.textContent = value + '%'; setRangeFill(input);
     input.addEventListener('input', () => { out.textContent = input.value + '%'; setRangeFill(input); oninput(+input.value); });
     host.appendChild(c);
   };
-  range('opacity', 'Intensity', Math.round(layer.opacity * 100), v => { layer.opacity = v / 100; composeSoon(); });
+  range('opacity', 'Intensity', Math.round(layer.opacity * 100), v => { layer.opacity = v / 100; composeSoon(); }, Math.round(def.opacity * 100));
   for (const ctl of def.controls) {
-    if (ctl.type === 'range') range(ctl.id, ctl.label, o[ctl.id], v => { o[ctl.id] = v; rebuildStyle(def.key, 220); });
+    if (ctl.type === 'range') range(ctl.id, ctl.label, o[ctl.id], v => { o[ctl.id] = v; rebuildStyle(def.key, 220); }, ctl.def);
     if (ctl.type === 'chips') {
       const c = el(`<div class="control"><div class="control-head"><label></label></div><div class="chips" role="radiogroup"></div></div>`);
       c.querySelector('label').textContent = ctl.label;
@@ -560,6 +561,7 @@ function renderStyleControls() {
   reset.onclick = () => { styleOpts[def.key] = styleDefaults(def.key); layer.opacity = def.opacity; renderStyleControls(); rebuildStyle(def.key, 0); };
   remove.onclick = () => removeStyle(def.key);
   host.appendChild(row);
+  if (app.dataset.tab === 'styles') renderDock();
 }
 
 let styleTok = 0, detectorToast = false, composeRaf = 0;
@@ -631,7 +633,8 @@ async function drawStyleThumbs(src, w, h) {
     c.width = c.height = 256;
     const x = c.getContext('2d'); x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.drawImage(sq, 0, 0);
     x.globalAlpha = p.opacity; x.globalCompositeOperation = comp[p.mode] || 'source-over'; x.drawImage(ov, 0, 0);
-    const rt = $(`#styleRailList [data-key="${p.key}"] .rt-thumb`); if (rt) rt.innerHTML = `<img src="${c.toDataURL('image/jpeg', 0.8)}" alt="" draggable="false">`;
+    styleThumbURL[p.key] = c.toDataURL('image/jpeg', 0.8);
+    $$(`#styleRailList [data-key="${p.key}"] .rt-thumb, #dock [data-key="${p.key}"] .dc-thumb`).forEach(rt => rt.innerHTML = `<img src="${styleThumbURL[p.key]}" alt="" draggable="false">`);
   }
 }
 
@@ -1033,7 +1036,7 @@ function layoutSeg(seg) {
 const TAB_TITLES = { edit: 'Edit', texture: 'Texture', blend: 'Blend', distress: 'Looks', styles: 'Styles', adjust: 'Texture Settings' };
 // Phone browsing uses a right-hand rail. Detailed settings use the bottom sheet.
 const phone = () => matchMedia('(max-width: 820px)').matches;
-const railMode = () => phone() && (app.dataset.tab === 'texture' || (['blend', 'distress', 'styles'].includes(app.dataset.tab) && !app.classList.contains('rail-settings')));
+const railMode = () => phone() && (['texture', 'edit', 'styles'].includes(app.dataset.tab) || (['blend', 'distress'].includes(app.dataset.tab) && !app.classList.contains('rail-settings')));
 const selectedTool = () => ['adjust', 'blend'].includes(app.dataset.tab) ? 'texture' : app.dataset.tab;
 const toolsOpen = () => !app.classList.contains('full');
 function setSheet(open) {
@@ -1066,6 +1069,7 @@ function switchTab(name) {
   $$('.pane').forEach(p => p.classList.toggle('on', p.dataset.pane === name));
   if (name === 'blend') drawModeThumbs();
   if (name === 'styles') markStyles();
+  renderDock();
 }
 
 let toastTimer;
@@ -1171,7 +1175,7 @@ function bind() {
   ['contrast', 'brightness', 'scale', 'rotation'].forEach(id => $('#' + id).addEventListener('change', () => refreshAnalysis()));
   // double-click a slider to reset it
   const defaults = { opacity: () => S.opacity = S.suggestion?.top[0].opacity ?? 0.7, rotation: () => S.rotation = 0, contrast: () => S.contrast = 0, brightness: () => S.brightness = 0, scale: () => S.scaleMul = 1 };
-  Object.entries(defaults).forEach(([id, fn]) => $('#' + id).addEventListener('dblclick', () => { fn(); syncControls(); requestRender(); }));
+  Object.entries(defaults).forEach(([id, fn]) => { rangeResets[id] = () => { fn(); syncControls(); requestRender(); }; $('#' + id).addEventListener('dblclick', rangeResets[id]); });
 
   $$('.step').forEach(b => b.onclick = () => { S.scaleMul = clampScale(S.scaleMul * Math.pow(2, +b.dataset.step * 0.25)); syncControls(); requestRender(); drawModeThumbs(); });
 
@@ -1602,11 +1606,12 @@ async function buildHero() {
 // ---------------- edit: crop and basic edits, baked into the photo that textures, looks and styles build on ----------------
 const EDIT0 = { aspect: 'orig', rot: 0, flip: false, zoom: 0, panx: 0, pany: 0, exp: 0, con: 0, sat: 0, warm: 0 };
 S.edit = { ...EDIT0 };
-const EDIT_SLIDERS = ['zoom', 'panx', 'pany', 'exp', 'con', 'sat', 'warm'];
+const EDIT_SLIDERS = ['zoom', 'exp', 'con', 'sat', 'warm'];
 function syncEditUI() {
   EDIT_SLIDERS.forEach(k => { const i = $('#e_' + k); i.value = S.edit[k]; $('#e_' + k + 'Val').textContent = S.edit[k]; setRangeFill(i); });
   $$('#cropAspect button').forEach(b => { const on = b.dataset.v === String(S.edit.aspect); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
   $('#cropFlip').classList.toggle('on', S.edit.flip);
+  $$('#cropAnchor button').forEach(b => b.classList.toggle('on', +b.dataset.x === S.edit.panx && +b.dataset.y === S.edit.pany));
 }
 function resetEditState() { S.edit = { ...EDIT0 }; clearTimeout(editTimer); syncEditUI(); }
 let editTimer = 0;
@@ -1617,6 +1622,7 @@ function bindEdit() {
   $('#cropRotate').onclick = () => { S.edit.rot = (S.edit.rot + 90) % 360; editSoon(0); };
   $('#cropFlip').onclick = () => { S.edit.flip = !S.edit.flip; syncEditUI(); editSoon(0); };
   $('#editReset').onclick = () => { resetEditState(); editSoon(0); };
+  $('#cropAnchor').append(...anchorButtons(() => { syncEditUI(); editSoon(0); }));
   syncEditUI();
 }
 function applyEdit() {
@@ -1648,6 +1654,154 @@ function applyEdit() {
   }
   setPhoto(c, W, H, o.name, true);
 }
+
+// ---------------- double tap any slider to put it back ----------------
+const rangeResets = {};
+function resetRange(el) {
+  if (el.id === 'hudOpacity') { const src = hudSource(hudActiveControl || 'opacity'); if (src && src !== el) { resetRange(src); syncHud(); } return; }
+  if (rangeResets[el.id]) { rangeResets[el.id](); return; }
+  const def = el.dataset.def ?? el.getAttribute('value') ?? el.defaultValue;
+  if (def == null || def === '' || String(el.value) === String(def)) return;
+  el.value = def; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+{ let last = { el: null, t: 0, x: 0 };
+  document.addEventListener('pointerup', e => {
+    const el = e.target;
+    if (!(el instanceof HTMLInputElement) || el.type !== 'range') return;
+    const now = performance.now();
+    if (last.el === el && now - last.t < 350 && Math.abs(e.clientX - last.x) < 28) { last.el = null; resetRange(el); return; }
+    last = { el, t: now, x: e.clientX };
+  }, true);
+}
+
+// ---------------- phone dock: Edit and Styles as a strip of cards, the chosen card's control above ----------------
+const dockSel = { edit: 'aspect', styles: 'opacity' };
+const ICON = {
+  aspect: '<path d="M7 3v12.5A1.5 1.5 0 0 0 8.5 17H21"/><path d="M3 7h12.5A1.5 1.5 0 0 1 17 8.5V21"/>',
+  anchor: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/>',
+  zoom: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M8 10.5h5M10.5 8v5"/>',
+  rot: '<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v4.5h4.5"/>',
+  flip: '<path d="M12 3v18"/><path d="M9 7 4 17h5zM15 7l5 10h-5z"/>',
+  exp: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3 7 7M17 17l1.7 1.7M5.3 18.7 7 17M17 7l1.7-1.7"/>',
+  con: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
+  sat: '<path d="M12 3.5s6 6.6 6 10.5a6 6 0 0 1-12 0c0-3.9 6-10.5 6-10.5z"/>',
+  warm: '<path d="M10 14.5V5a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/>',
+  reset: '<path d="M4 9h11a5 5 0 0 1 0 10H8"/><path d="m8 5-4 4 4 4"/>',
+};
+const signed = v => (v > 0 ? '+' : '') + v;
+const ASPECTS = [['orig', 'Original'], ['1', '1:1'], ['0.8', '4:5'], ['1.5', '3:2'], ['1.7778', '16:9'], ['0.5625', '9:16']];
+function anchorButtons(after) {
+  const out = [];
+  for (const y of [-100, 0, 100]) for (const x of [-100, 0, 100]) {
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.x = x; b.dataset.y = y;
+    b.setAttribute('aria-label', `${['Top', 'Middle', 'Bottom'][(y + 100) / 100]} ${['left', 'centre', 'right'][(x + 100) / 100]}`);
+    b.classList.toggle('on', S.edit.panx === x && S.edit.pany === y);
+    b.onclick = () => { S.edit.panx = x; S.edit.pany = y; after(); };
+    out.push(b);
+  }
+  return out;
+}
+const EDIT_TOOLS = [
+  { id: 'aspect', label: 'Crop', type: 'chips', options: ASPECTS, get: () => String(S.edit.aspect), set: v => { S.edit.aspect = v === 'orig' ? 'orig' : +v; S.edit.panx = S.edit.pany = 0; },
+    show: () => ASPECTS.find(a => a[0] === String(S.edit.aspect))?.[1] || '' },
+  { id: 'zoom', label: 'Zoom', type: 'range', min: 0, max: 100, def: 0, show: () => S.edit.zoom ? S.edit.zoom + '%' : '' },
+  { id: 'anchor', label: 'Position', type: 'anchor', show: () => (S.edit.panx || S.edit.pany) ? 'Moved' : '' },
+  { id: 'rot', label: 'Rotate', type: 'action', run: () => { S.edit.rot = (S.edit.rot + 90) % 360; }, show: () => S.edit.rot ? S.edit.rot + '°' : '' },
+  { id: 'flip', label: 'Flip', type: 'action', run: () => { S.edit.flip = !S.edit.flip; }, show: () => S.edit.flip ? 'On' : '' },
+  { id: 'exp', label: 'Exposure', type: 'range', min: -100, max: 100, def: 0 },
+  { id: 'con', label: 'Contrast', type: 'range', min: -100, max: 100, def: 0 },
+  { id: 'sat', label: 'Saturation', type: 'range', min: -100, max: 100, def: 0 },
+  { id: 'warm', label: 'Warmth', type: 'range', min: -100, max: 100, def: 0 },
+  { id: 'reset', label: 'Reset', type: 'action', run: () => resetEditState() },
+];
+// one control: range, chips, toggle, text or the crop position grid
+function dockControl(c, value, set) {
+  const w = document.createElement('div'); w.className = 'dock-ctl';
+  if (c.type === 'range') {
+    w.innerHTML = '<div class="dock-head"><span></span><output></output></div><input type="range">';
+    w.querySelector('span').textContent = c.label;
+    const i = w.querySelector('input'), o = w.querySelector('output');
+    i.min = c.min ?? 0; i.max = c.max ?? 100; i.value = value; i.dataset.def = c.def ?? 0; if ((c.min ?? 0) < 0) i.classList.add('centered');
+    i.setAttribute('aria-label', c.label);
+    const show = () => { o.textContent = c.fmt ? c.fmt(+i.value) : ((c.min ?? 0) < 0 ? signed(+i.value) : i.value + (c.pct ? '%' : '')); setRangeFill(i); };
+    show(); i.addEventListener('input', () => { show(); set(+i.value, false); });
+  } else if (c.type === 'chips') {
+    const row = document.createElement('div'); row.className = 'chips'; row.setAttribute('role', 'radiogroup'); row.setAttribute('aria-label', c.label);
+    c.options.forEach(([v, text]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text;
+      b.classList.toggle('on', String(value) === v); b.onclick = () => set(v, true); row.appendChild(b); });
+    w.appendChild(row);
+  } else if (c.type === 'toggle') {
+    w.innerHTML = '<label class="row-toggle flat"><div><div class="row-title"></div></div><input type="checkbox" class="switch"></label>';
+    w.querySelector('.row-title').textContent = c.label;
+    const i = w.querySelector('input'); i.checked = !!value; i.onchange = () => set(i.checked, true);
+  } else if (c.type === 'text') {
+    const i = document.createElement('input'); i.type = 'text'; i.className = 'text-field'; i.maxLength = 160; i.autocomplete = 'off'; i.spellcheck = false;
+    i.value = value || ''; i.placeholder = c.placeholder || c.label; i.addEventListener('input', () => set(i.value, false)); w.appendChild(i);
+  } else if (c.type === 'anchor') {
+    const g = document.createElement('div'); g.className = 'anchor-grid'; g.append(...anchorButtons(() => set(null, true))); w.appendChild(g);
+  }
+  return w;
+}
+function dockCard(id, label, icon, val, on) {
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'dock-card' + (on ? ' on' : ''); b.dataset.id = id;
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span></span><small></small>`;
+  b.querySelector('span').textContent = label; b.querySelector('small').textContent = val || '';
+  return b;
+}
+function renderDock() {
+  const d = $('#dock'); if (!d) return;
+  if (!phone() || !['edit', 'styles'].includes(app.dataset.tab)) { d.replaceChildren(); return; }
+  const keep = d.querySelector('.dock-cards')?.scrollLeft || 0;
+  d.replaceChildren();
+  const row = cls => { const r = document.createElement('div'); r.className = 'dock-row ' + cls; return r; };
+  if (app.dataset.tab === 'edit') {
+    const t = EDIT_TOOLS.find(t => t.id === dockSel.edit) || EDIT_TOOLS[0];
+    const cards = row('dock-cards');
+    const after = rebuild => { syncEditUI(); editSoon(rebuild ? 0 : 250); if (rebuild) renderDock(); else { const c = d.querySelector(`[data-id="${t.id}"] small`); if (c) c.textContent = (t.show ? t.show() : S.edit[t.id] ? signed(S.edit[t.id]) : ''); } };
+    d.appendChild(t.type === 'action' ? Object.assign(document.createElement('p'), { className: 'caption dock-ctl', textContent: 'Crop, straighten the frame and set the light. Everything else builds on this.' })
+      : dockControl(t, t.get ? t.get() : S.edit[t.id], (v, rebuild) => { if (t.set) t.set(v); else if (t.type === 'range') S.edit[t.id] = v; after(rebuild); }));
+    for (const tool of EDIT_TOOLS) {
+      const val = tool.show ? tool.show() : S.edit[tool.id] ? signed(S.edit[tool.id]) : '';
+      const b = dockCard(tool.id, tool.label, ICON[tool.id], val, tool.id === t.id && tool.type !== 'action');
+      b.onclick = () => { if (tool.type === 'action') { tool.run(); syncEditUI(); editSoon(0); } else dockSel.edit = tool.id; renderDock(); };
+      cards.appendChild(b);
+    }
+    d.appendChild(cards);
+  } else {
+    const layer = editLayer();
+    if (layer) {
+      const def = styleDef(layer.key), o = styleOpts[def.key];
+      const props = [{ id: 'opacity', label: 'Intensity', type: 'range', def: Math.round(def.opacity * 100), pct: true }, ...def.controls];
+      const p = props.find(c => c.id === dockSel.styles) || props[0]; dockSel.styles = p.id;
+      const pills = row('dock-props');
+      props.forEach(c => { const b = document.createElement('button'); b.type = 'button'; b.textContent = c.label; b.classList.toggle('on', c === p);
+        b.onclick = () => { dockSel.styles = c.id; renderDock(); }; pills.appendChild(b); });
+      d.appendChild(pills);
+      const value = p.id === 'opacity' ? Math.round(layer.opacity * 100) : o[p.id];
+      d.appendChild(dockControl({ ...p, pct: p.type === 'range' }, value, (v, rebuild) => {
+        if (p.id === 'opacity') { layer.opacity = v / 100; composeSoon(); return; }
+        o[p.id] = v; if (p.sets?.[v]) Object.assign(o, p.sets[v]);
+        rebuildStyle(def.key, p.type === 'range' ? 220 : p.type === 'text' ? 450 : 0);
+        if (rebuild) renderStyleControls();
+      }));
+    } else d.appendChild(Object.assign(document.createElement('p'), { className: 'caption dock-ctl', textContent: 'Pick a style. Tap another to stack them, tap one again to shuffle.' }));
+    const cards = row('dock-cards');
+    [{ key: 'off', label: 'None' }, ...STYLES].forEach(s => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'dock-card thumb style-card'; b.dataset.key = s.key;
+      b.innerHTML = `<span class="dc-thumb">${s.key === 'off' ? `<span class="style-off">${OFF_SVG}</span>` : styleThumbURL[s.key] ? `<img src="${styleThumbURL[s.key]}" alt="" draggable="false">` : ''}</span><span></span>`;
+      b.querySelector('span:last-child').textContent = s.key === 'vision' ? 'Vision' : s.key === 'micro' ? 'Micro' : s.label;
+      b.onclick = () => pickStyle(s.key);
+      cards.appendChild(b);
+    });
+    if (layer) { const sh = dockCard('shuffle', 'Shuffle', '<path d="M4 7h3.5c2 0 3 1 4.2 2.8l1.6 2.4C14.5 14 15.5 17 18 17h2M4 17h3.5c1.3 0 2.2-.5 3-1.4M14 7.6c.8-.4 1.8-.6 4-.6h2M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5"/>', '', false);
+      sh.onclick = shuffleStyle; cards.appendChild(sh);
+      const rm = dockCard('remove', 'Remove', '<path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13"/>', '', false); rm.onclick = () => removeStyle(layer.key); cards.appendChild(rm); }
+    d.appendChild(cards);
+    markStyles();
+  }
+  const cards = d.querySelector('.dock-cards'); if (cards) cards.scrollLeft = keep;
+}
+addEventListener('resize', () => renderDock());
 
 buildModeGrid();
 buildSources();
