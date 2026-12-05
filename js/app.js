@@ -4,6 +4,7 @@ import { PRESETS, LIBRARY, loadLibrary, getPreset, getThumb, getPaperStock } fro
 import { stats, suggest } from './analyze.js';
 import { initWelcome } from './welcome.js';
 import { initShare } from './share.js';
+import { STYLES, renderStyle, analysePhoto } from './styles.js';
 import { photoProfile, textureProfile, scoreTexture, recommend, describePhoto, notePicked } from './recommend.js';
 
 const $ = s => document.querySelector(s);
@@ -65,7 +66,7 @@ TR.onRestore = () => { drawModeThumbs?.(); };
 const params = (over = {}) => ({
   mode: modeByKey(S.mode).id, opacity: S.opacity, scale: (S.tex?.defScale || 1) * S.scaleMul, rotation: S.rotation,
   contrast: S.contrast, brightness: S.brightness, invert: S.invert, flip: S.flip, fill: S.fill,
-  offsetX: S.offsetX, offsetY: S.offsetY, neutral: S.neutral, compare: S.compare, distress: distressParams(), view: S.view, ...over,
+  offsetX: S.offsetX, offsetY: S.offsetY, neutral: S.neutral && !S.tex?.keepColor, compare: S.compare, distress: distressParams(), view: S.view, ...over,
 });
 
 // ---------------- helpers ----------------
@@ -235,7 +236,8 @@ function setPhoto(src, w, h, name) {
   app.dataset.state = S.tex ? 'ready' : 'photo';
   if (!S.tex) { switchTab('texture'); toast('Now pick a texture'); }
   requestRender();
-  refreshAnalysis(true);
+  if (S.tex?.style) selectStyle(S.tex.style, { rebuild: true }); else refreshAnalysis(true);
+  setTimeout(() => drawStyleThumbs(src, w, h), 700);
   setTimeout(suggestTextures, 250);
   setTimeout(drawLookThumbs, 400);
 }
@@ -285,6 +287,7 @@ async function rankTextures(token) {
     const [W, H] = previewSize(base, 96);
     const cands = [];
     for (const p of PRESETS) {
+      if (p.photo) continue;                              // styles are built per photo, not ranked
       await new Promise(r => setTimeout(r, 0));          // stay responsive
       if (token !== texSugToken) return;
       let t; try { t = await getThumb(p.key); } catch { continue; }
@@ -389,12 +392,13 @@ function setTexture(src, w, h, meta) {
   TR.setTexture(downscale(src, w, h, 512), w, h, [levels[0], levels[1], levels[2]]);
   S.tex = { src, w, h, up, levels, stats: st, ...meta };
   S.fill = meta.fill; S.scaleMul = 1; S.offsetX = S.offsetY = 0; S.rotation = 0;
+  if (meta.style && !meta.keepBlend) { S.mode = meta.style.mode; S.opacity = meta.style.opacity; S.invert = S.flip = false; S.contrast = S.brightness = 0; }
   syncControls();
   if (S.base) app.dataset.state = 'ready';
   markActiveTexture();
   $('#seamBadge').hidden = !meta.seamless;
   requestRender();
-  refreshAnalysis(true);
+  if (meta.style) { autoApplyNext = false; refreshAnalysis(); } else refreshAnalysis(true);
 }
 function clearTexture() {
   ++selectToken; S.suggestion = null; autoApplyNext = false;
@@ -407,6 +411,7 @@ function clearTexture() {
 }
 let selectToken = 0;
 async function selectPreset(p) {
+  if (p.photo) return selectStyle(p);
   const tok = ++selectToken;
   notePicked(p.key);
   document.querySelector(`.tex[data-key="${p.key}"]`)?.classList.add('loading');
@@ -417,6 +422,50 @@ async function selectPreset(p) {
   const { src, w, h } = texture;
   if (tok !== selectToken) return;
   setTexture(src, w, h, { key: p.key, name: p.label, defScale: p.scale, fill: p.fill, seamless: p.fill === 'pattern' });
+}
+
+// ---------------- styles: graphic layers built from the photo ----------------
+async function selectStyle(p, { rebuild = false } = {}) {
+  if (!S.base) { toast('Add a photo first. Styles are built from it.'); return; }
+  const tok = ++selectToken;
+  const same = S.tex?.key === p.key;
+  const seed = same ? S.tex.seed + (rebuild ? 0 : 1) : (Math.random() * 1e9) | 0;
+  if (!rebuild) notePicked(p.key);
+  const tiles = $$(`.tex[data-key="${p.key}"], #railList [data-key="${p.key}"]`);
+  tiles.forEach(t => t.classList.add('loading'));
+  await new Promise(r => setTimeout(r, 30));            // let the loading state paint
+  let c;
+  try {
+    const base = S.base, L = Math.min(Math.max(base.w, base.h), isMobile ? 2560 : 3600), k = L / Math.max(base.w, base.h);
+    const photo = downscale(base.src, base.w, base.h, 1024);
+    base.analysis ||= analysePhoto(photo);
+    c = await renderStyle(p.key, { photo, W: base.w * k, H: base.h * k, seed, name: base.name, srcW: base.w, srcH: base.h, analysis: base.analysis });
+    if (base !== S.base) return;
+  } catch (e) { console.warn(e); if (tok === selectToken) toast('Couldn’t build this style. Try again.'); return; }
+  finally { tiles.forEach(t => t.classList.remove('loading')); }
+  if (tok !== selectToken) return;
+  setTexture(c, c.width, c.height, { key: p.key, name: p.label, defScale: 1, fill: 'cover', seamless: false, keepColor: true, style: p, seed, keepBlend: same });
+  if (!rebuild) toast(same ? `${p.label} · new variation` : `${p.label} · tap again for a variation`);
+}
+function centreSquare(src, w, h, size) {
+  const s = Math.min(w, h), c = document.createElement('canvas'); c.width = c.height = size;
+  const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high';
+  x.drawImage(src, (w - s) / 2, (h - s) / 2, s, s, 0, 0, size, size); return c;
+}
+let styleThumbTok = 0;
+async function drawStyleThumbs(src, w, h) {
+  const tok = ++styleThumbTok;
+  const sq = centreSquare(src, w, h, 256), A = analysePhoto(sq);
+  const comp = { screen: 'screen', multiply: 'multiply' };
+  for (const p of STYLES) {
+    await new Promise(r => (window.requestIdleCallback || setTimeout)(() => r()));
+    if (tok !== styleThumbTok) return;
+    const ov = await renderStyle(p.key, { photo: sq, W: 256, H: 256, seed: 11, thumb: true, analysis: A });
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d'); x.drawImage(sq, 0, 0); x.globalAlpha = p.opacity; x.globalCompositeOperation = comp[p.mode] || 'source-over'; x.drawImage(ov, 0, 0);
+    $(`#texGrid [data-key="${p.key}"] .tex-thumb`)?.replaceChildren(c);
+    const rt = $(`#railList [data-key="${p.key}"] .rt-thumb`); if (rt) rt.innerHTML = railThumb(p.key);
+  }
 }
 
 // ---------------- analysis + thumbnails ----------------
@@ -442,7 +491,7 @@ function runAnalysis() {
     TR.render(params({ mode: m.id, opacity: 1, compare: false, distress: null, view: null }), W, H);
     results[m.key] = compareCached(basePx, TR.readPixels(W, H));
   }
-  const sug = suggest({ base: S.base.stats, tex: S.tex.stats, results, neutral: S.neutral });
+  const sug = suggest({ base: S.base.stats, tex: S.tex.stats, results, neutral: S.neutral && !S.tex.keepColor });
   S.suggestion = sug;
   if (autoApplyNext) {
     autoApplyNext = false;
@@ -561,7 +610,7 @@ function buildPresetGrid() {
   const groups = [...new Set(PRESETS.map(p => p.group))];
   let n = 0;
   groups.forEach(g => {
-    host.insertAdjacentHTML('beforeend', `<span class="group-title">${g}</span>`);
+    host.insertAdjacentHTML('beforeend', `<span class="group-title">${g}${g === 'Styles' ? ' <em class="new-chip">New</em><span class="group-sub">Built from your photo. Tap again for a new variation.</span>' : ''}</span>`);
     const grid = document.createElement('div'); grid.className = 'tex-grid';
     PRESETS.filter(p => p.group === g).forEach(p => {
       const b = document.createElement('button');
@@ -789,7 +838,8 @@ function syncControls() {
   syncHud();
   $('#tInvert').classList.toggle('on', S.invert);
   $('#tFlip').classList.toggle('on', S.flip);
-  $('#neutral').checked = S.neutral;
+  $('#neutral').checked = S.neutral && !S.tex?.keepColor;
+  $('#neutral').disabled = !!S.tex?.keepColor;
   $$('.mode, #blendRailList > button').forEach(m => {
     const selected = m.dataset.key === S.mode;
     m.classList.toggle('on', selected);
@@ -1384,6 +1434,7 @@ requestAnimationFrame(() => $$('.segmented').forEach(layoutSeg));
 $$('input[type=range]').forEach(setRangeFill);
 loadLibrary().then(() => {
   buildPresetGrid(); buildCredits(); loadPrintSources();
+  if (LIBRARY?.demo) { const i = new Image(); i.onload = () => { if (!S.base) drawStyleThumbs(i, i.naturalWidth, i.naturalHeight); }; i.src = LIBRARY.demo.file; }
   if (LIBRARY?.demo) $('#btnDemo').hidden = false;
 });
 
