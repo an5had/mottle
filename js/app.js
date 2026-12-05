@@ -1027,6 +1027,7 @@ const sliderToScale = v => Math.pow(2, (v - 500) / 500 * 3);
 
 let hudActiveControl = null;
 let hudEditorMotion;
+let hudRow;
 const hudControlLabels = Object.fromEntries($$('.hud-controls button').map(button => [button.dataset.control, button.getAttribute('aria-label')]));
 const looksActive = () => app.dataset.tab === 'distress';
 const textureControlsActive = () => app.dataset.tab === 'texture' || app.dataset.tab === 'adjust';
@@ -1035,6 +1036,51 @@ const hudUsesIslands = () => looksActive() || textureControlsActive() || customH
 const dummyRange = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 100, value: 0 });
 const hudSource = id => customHud() ? ($(app.dataset.tab === 'edit' ? '#e_' + id : '#st_' + id) || dummyRange)
   : $(looksActive() && id !== 'opacity' ? '#d_' + id : '#' + id);
+
+function syncHudScroll() {
+  const indicator = $('#hudScroll');
+  const parts = hudRow?.children.length || 0;
+  const visible = Number(indicator.dataset.visible);
+  indicator.hidden = !visible || visible >= parts;
+  if (indicator.hidden) return;
+  const overflow = hudRow.scrollWidth - hudRow.clientWidth;
+  const progress = overflow > 0 ? Math.min(1, Math.max(0, hudRow.scrollLeft / overflow)) : 0;
+  indicator.firstElementChild.style.width = `${100 * visible / parts}%`;
+  indicator.firstElementChild.style.left = `${100 * (1 - visible / parts) * progress}%`;
+}
+
+function fitHudRow() {
+  const hud = $('#hud');
+  hudRow = hud.hidden ? null : hud.querySelector('.hud-controls:not([hidden])');
+  const count = hudRow?.children.length || 0;
+  const width = hud.clientWidth;
+  const indicator = $('#hudScroll');
+  const minimum = 44, maximum = 52, gap = 6;
+  let visible = 0;
+  if (count && width) {
+    const fits = count * minimum + (count - 1) * gap <= width;
+    const whole = Math.floor((width + gap) / (maximum + gap));
+    visible = fits ? count : Math.min(count, Math.max(1, whole));
+    const size = Math.max(minimum, Math.min(maximum, Math.floor((width - (visible - 1) * gap) / visible)));
+    hudRow.style.setProperty('--hud-cell', `${size}px`);
+    hudRow.style.setProperty('--hud-row-width', `${visible * size + (visible - 1) * gap}px`);
+  }
+  indicator.dataset.visible = visible;
+  syncHudScroll();
+}
+
+function bindHudSizing() {
+  const hud = $('#hud'), editor = $('#hudEditor');
+  $$('.hud-controls').forEach(row => row.addEventListener('scroll', syncHudScroll, { passive: true }));
+  const observer = new ResizeObserver(entries => {
+    for (const entry of entries) {
+      if (entry.target === hud) fitHudRow();
+      else app.style.setProperty('--hud-editor-height', `${editor.offsetHeight}px`);
+    }
+  });
+  observer.observe(hud);
+  observer.observe(editor);
+}
 
 function syncHudRange() {
   const id = hudActiveControl || 'opacity';
@@ -1089,6 +1135,7 @@ function syncHud() {
   $('#sheetSelection').textContent = app.dataset.tab === 'adjust' ? (S.tex?.name || '')
     : app.dataset.tab === 'styles' ? styleSelection() : selection;
   syncCustomHud();
+  fitHudRow();
 }
 
 function hudReadoutValue() {
@@ -2059,6 +2106,7 @@ const layouts = initLayouts({
   captureEdit: () => renderEditedPhoto(c => downscale(c, c.width, c.height, LAYOUT_SOURCE_SIZE), LAYOUT_SOURCE_SIZE),
 });
 bind();
+bindHudSizing();
 initWelcome();
 initShare();
 syncControls();

@@ -47,7 +47,11 @@ svg .fill { fill: currentColor; stroke: none; opacity: .9; }
 .brand-name { font-size: 17px; font-weight: 650; letter-spacing: -0.035em; }
 .topbar-actions { display: flex; gap: 8px; align-items: center; }
 
-.stage { position: relative; background: radial-gradient(120% 90% at 50% 40%, #121215 0%, var(--stage) 60%, #070708 100%); overflow: hidden; touch-action: none; }
+.stage {
+  position: relative; background: radial-gradient(120% 90% at 50% 40%, #121215 0%, var(--stage) 60%, #070708 100%);
+  /* Keep focus and swipes in the rails from scrolling the stage itself. */
+  overflow: hidden; overflow: clip; touch-action: none;
+}
 .inspector { border-left: 1px solid var(--hair); display: flex; flex-direction: column; min-height: 0; z-index: 4; }
 
 /* ---------- buttons ---------- */
@@ -846,15 +850,26 @@ html.standalone .ob { position: absolute; }
   background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 .hud-controls {
-  display: flex; justify-content: space-between; align-items: center;
-  gap: var(--tool-gap, 6px); width: min(100%, 284px);
+  display: flex; align-items: center; min-width: 0;
+  gap: var(--tool-gap, 6px); width: min(100%, var(--hud-row-width, 284px));
+  overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none; overscroll-behavior-x: contain; touch-action: pan-x;
+  scroll-snap-type: x mandatory;
 }
+.hud-controls::-webkit-scrollbar { display: none; }
 .hud-controls > button {
   display: grid; place-items: center; position: relative; isolation: isolate;
-  flex: 0 1 var(--tool-button-size); min-width: 0; height: var(--tool-button-size); color: #c4c0b9; border-radius: 12px;
+  flex: 0 0 var(--hud-cell, 52px); height: var(--hud-cell, 52px); color: #c4c0b9; border-radius: 12px;
+  scroll-snap-align: start; touch-action: pan-x;
   background: #1b1b1e; box-shadow: inset 0 0 0 1px #ffffff17;
   transition: color .2s, background .2s, transform .26s var(--spring);
 }
+.hud-controls > button:focus-visible { outline-offset: -3px; }
+.hud-scroll {
+  position: absolute; bottom: -6px; left: 50%; translate: -50% 0;
+  width: 34px; height: 2px; border-radius: 2px; background: #ffffff24; pointer-events: none;
+}
+.hud-scroll i { position: absolute; height: 100%; border-radius: inherit; background: #bfb19b; }
 .hud-controls > button svg { stroke-width: 1.55; width: 24px; height: 24px; }
 .hud-controls > button[aria-expanded=true] { color: #f1e4cf; background: #2a282b; }
 .hud-controls > button[aria-expanded=true]::after {
@@ -917,9 +932,6 @@ html.standalone .ob { position: absolute; }
     width: min(420px, calc(100% - var(--tools-gutter) - var(--tools-gutter)));
     min-width: 0;
   }
-}
-@media (max-width: 610px) {
-  .app.rail-open:has(.island-hud:not([hidden])) :is(#texRail, #printRail) { bottom: 132px; }
 }
 .app[data-state=photo][data-tab=distress] .hud { opacity: 1; transform: none; pointer-events: auto; }
 .hud.island-hud { z-index: 4; }
@@ -1074,9 +1086,8 @@ html.standalone .ob { position: absolute; }
 .app[data-state=photo]:is([data-tab=edit],[data-tab=styles]) .hud { opacity: 1; transform: none; pointer-events: auto; }
 .hud-alt { flex: 1; min-width: 0; display: flex; align-items: center; }
 .hud-alt .dock-ctl { width: 100%; padding: 0; min-height: 0; }
-.hud-alt .chips { margin: 0; flex-wrap: nowrap; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); padding-right: 24px; }
-.hud-alt .chips::-webkit-scrollbar { display: none; }
-.hud-alt .chips button { min-height: 30px; }
+.hud-alt .chips { margin: 0; justify-content: center; }
+.hud-alt .chips button { min-height: 44px; }
 .crop-position > .caption { text-align: center; color: var(--text-2); margin: 4px 0 8px; }
 .crop-position .anchor-grid { grid-template-columns: repeat(3, 44px); justify-content: center; margin: 0; }
 .crop-position .anchor-grid.one-column { grid-template-columns: 44px; }
@@ -1092,35 +1103,15 @@ html.standalone .ob { position: absolute; }
 .vision-label-field { display: grid; grid-template-columns: minmax(74px, 1fr) minmax(0, 2fr); align-items: center; gap: 8px; font-size: .8125rem; }
 .vision-label-field .text-field { margin: 0; min-width: 0; min-height: 44px; font-size: 1rem; }
 .hud-alt .vision-label-fields { max-height: min(220px, 31vh); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 5px; }
-#customHudControls {
-  justify-content: flex-start;
-  width: max-content; max-width: 100%;
-  overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
-  overscroll-behavior-x: contain; touch-action: pan-x;
-}
-#customHudControls::-webkit-scrollbar { display: none; }
-#customHudControls > button {
-  flex: 0 0 var(--tool-button-size); touch-action: pan-x;
-  scroll-margin-inline: 6px;
-}
-#app[data-tab="edit"] #customHudControls {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(44px, 1fr));
-  width: min(100%, calc(6 * var(--tool-button-size) + 5 * var(--tool-gap)));
-}
-#app[data-tab="edit"] #customHudControls > button { height: auto; aspect-ratio: 1; }
-#customHudControls > button:focus-visible { outline-offset: -3px; }
 #customHudControls > button[data-action] {
   color: #e5ded3; background: #252527; box-shadow: inset 0 0 0 1px #ffffff26;
-}
-#customHudControls > button[data-action="remove"] { margin-inline-end: 6px; }
-#customHudControls > button[data-action="remove"]::after {
-  content: ''; position: absolute; top: 12px; bottom: 12px; right: -7px; width: 1px; background: #ffffff28;
 }
 .aspect-thumb { display: grid; place-items: center; }
 .aspect-thumb i { display: block; border: 1.5px solid currentColor; border-radius: 2px; }
 @media (max-width: 610px) {
-  .app.rail-open:has(.island-hud:not([hidden])) :is(#editRail, #styleRail) { bottom: 132px; }
+  .app.rail-open:has(.island-hud:not([hidden])) :is(#texRail, #printRail, #editRail, #styleRail) {
+    bottom: clamp(132px, calc(var(--hud-editor-height, 54px) + 78px), 52%);
+  }
 }
 
 /* Layouts */
