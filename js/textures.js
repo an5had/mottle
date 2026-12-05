@@ -1,8 +1,6 @@
 // Texture library.
 // Film textures are generated on-device (grain, dust, light leak); everything else is a
 // cleaned, public-domain scan listed in textures/library.json with its source and licence.
-// Styles (js/styles.js) are built from the photo itself, so they have no file and no gen().
-import { STYLES } from './styles.js';
 
 function rng(seed) {
   return function () {
@@ -115,13 +113,13 @@ const GENERATED = [
 ];
 const DEFAULT_SCALE = { pattern: 1, mirror: 1, cover: 1 };
 
-export let PRESETS = [...GENERATED, ...STYLES];
+export let PRESETS = [...GENERATED];
 export let LIBRARY = null;   // { textures: [...], demo: {...} }
 
 export async function loadLibrary() {
   try {
     LIBRARY = await (await fetch('textures/library.json')).json();
-    PRESETS = [...GENERATED, ...STYLES, ...LIBRARY.textures.map(t => ({ ...t, scale: t.key === 'foxed-paper' ? 1.6 : t.key === 'stucco' ? 0.7 : DEFAULT_SCALE[t.fill] }))];
+    PRESETS = [...GENERATED, ...LIBRARY.textures.map(t => ({ ...t, scale: t.key === 'foxed-paper' ? 1.6 : t.key === 'stucco' ? 0.7 : DEFAULT_SCALE[t.fill] }))];
   } catch (e) { console.warn('library unavailable', e); }
   return PRESETS;
 }

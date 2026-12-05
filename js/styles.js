@@ -1,13 +1,43 @@
 // Styles: graphic layers generated on the device from the photo itself.
-// Each returns a canvas the size of the output frame, used as a "cover" texture with its own
-// blend preset and its own colour (Neutralize does not apply). Nothing leaves the device.
+// Each returns a canvas the size of the output frame. The app blends it over the photo (under any
+// texture) with the style's own mode and intensity. Nothing leaves the device.
 
+// Controls stay few and plain: a couple of sliders, one colour choice, one switch.
 export const STYLES = [
-  { key: 'hyperbloom', label: 'Hyperbloom',      mode: 'screen',   opacity: 0.85, why: 'Pushes the photo’s own colours into a vivid, hazy bloom' },
-  { key: 'micro',      label: 'Micrographics',   mode: 'normal',   opacity: 0.9,  why: 'Hairline grids and technical labels set around your subject' },
-  { key: 'blotch',     label: 'Blotch',          mode: 'multiply', opacity: 0.9,  why: 'Wet ink bleeding out of the shadows into the paper' },
-  { key: 'vision',     label: 'Computer Vision', mode: 'normal',   opacity: 1,    why: 'Finds the subject and frames it like detection software' },
-].map(s => ({ ...s, group: 'Styles', photo: true, fill: 'cover', scale: 1 }));
+  { key: 'hyperbloom', label: 'Hyperbloom', mode: 'screen', opacity: 0.85,
+    blurb: 'Your photo’s own colours pushed into a hazy, vivid bloom.',
+    controls: [
+      { id: 'bloom', label: 'Bloom', type: 'range', def: 60 },
+      { id: 'soft', label: 'Softness', type: 'range', def: 50 },
+      { id: 'palette', label: 'Colour', type: 'chips', def: 'photo', options: [['photo', 'Photo'], ['candy', 'Candy'], ['acid', 'Acid'], ['dusk', 'Dusk']] },
+    ] },
+  { key: 'micro', label: 'Micrographics', mode: 'normal', opacity: 0.9,
+    blurb: 'Hairline grids, tiny icons and technical labels, kept off your subject.',
+    controls: [
+      { id: 'density', label: 'Density', type: 'range', def: 50 },
+      { id: 'ink', label: 'Ink', type: 'chips', def: 'auto', options: [['auto', 'Auto'], ['black', 'Black'], ['white', 'White'], ['signal', 'Signal']] },
+      { id: 'grid', label: 'Hairline grid', type: 'toggle', def: true },
+    ] },
+  { key: 'blotch', label: 'Blotch', mode: 'multiply', opacity: 0.9,
+    blurb: 'Wet ink bleeding into the paper, pooling in the shadows.',
+    controls: [
+      { id: 'amount', label: 'Amount', type: 'range', def: 50 },
+      { id: 'bleed', label: 'Bleed', type: 'range', def: 50 },
+      { id: 'ink', label: 'Ink', type: 'chips', def: 'photo', options: [['photo', 'Photo'], ['black', 'Black'], ['blue', 'Blue'], ['red', 'Red'], ['green', 'Green']] },
+      { id: 'letters', label: 'Letterforms', type: 'toggle', def: true },
+    ] },
+  { key: 'vision', label: 'Computer Vision', mode: 'normal', opacity: 1,
+    blurb: 'Finds people and objects on this device and frames them like detection software.',
+    controls: [
+      { id: 'look', label: 'Look', type: 'chips', def: 'detect', options: [['detect', 'Detect'], ['editorial', 'Editorial'], ['cctv', 'CCTV'], ['focus', 'Focus']],
+        sets: { detect: { backdrop: 'mono', closeups: false }, editorial: { backdrop: 'original', closeups: false }, cctv: { backdrop: 'original', closeups: true }, focus: { backdrop: 'blur', closeups: false } } },
+      { id: 'backdrop', label: 'Photo', type: 'chips', def: 'mono', options: [['original', 'Original'], ['mono', 'Mono'], ['blur', 'Blur']] },
+      { id: 'color', label: 'Colour', type: 'chips', def: 'auto', options: [['auto', 'Auto'], ['green', 'Green'], ['blue', 'Blue'], ['lime', 'Lime'], ['white', 'White']] },
+      { id: 'closeups', label: 'Close-ups', type: 'toggle', def: false },
+      { id: 'labels', label: 'Labels', type: 'text', def: '', placeholder: 'Auto · or names, left to right, with commas' },
+    ] },
+];
+export const styleDefaults = key => Object.fromEntries(STYLES.find(s => s.key === key).controls.map(c => [c.id, c.def]));
 
 // ---------------- small helpers ----------------
 function rng(seed) {
@@ -211,40 +241,47 @@ function meanIn(a, x0, y0, x1, y1, get) {
 }
 
 // ---------------- 1. Hyperbloom ----------------
-function hyperbloom({ photo, W, H, rand }) {
+const PALETTES = { candy: [0.93, 0.98, 0.07, 0.8], acid: [0.2, 0.48, 0.84, 0.13], dusk: [0.03, 0.1, 0.76, 0.62] };
+function palHue(pal, t) {           // walk a looped list of hues, taking the short way round the wheel
+  const n = pal.length, f = ((t % 1) + 1) % 1 * n, i = f | 0, k = f - i;
+  let a = pal[i], b = pal[(i + 1) % n]; if (b - a > 0.5) b -= 1; if (a - b > 0.5) b += 1;
+  return a + (b - a) * (k * k * (3 - 2 * k));
+}
+function hyperbloom({ photo, W, H, rand, o }) {
   const src = fit(photo, 240), w = src.width, h = src.height, x = ctx2d(src);
   const img = x.getImageData(0, 0, w, h), d = img.data;
-  const shift = (rand() - 0.5) * 0.16, haze = rgb2hsl(...hsl2rgb(rand(), 1, 0.5))[0];
-  for (let p = 0; p < d.length; p += 4) {
+  const bloom = o.bloom / 100, pal = PALETTES[o.palette];
+  const shift = (rand() - 0.5) * 0.16, haze = rand(), drift = rand();
+  for (let p = 0, i = 0; p < d.length; p += 4, i++) {
     const [hh, s, l] = rgb2hsl(d[p] / 255, d[p + 1] / 255, d[p + 2] / 255);
-    const glow = smooth(0.18, 0.95, l);
-    const sat = clamp(s * 2.4 + 0.5), light = 0.42 + 0.2 * l;
-    const [r, g, b] = hsl2rgb(hh + shift * (1 - s), sat, light);
-    const [pr, pg, pb] = hsl2rgb(haze + l * 0.25, 0.9, 0.78);        // pastel haze lifts the shadows
-    const k = glow, m = 0.05 + 0.05 * (1 - glow);
-    d[p] = (r * k + pr * m) * 255; d[p + 1] = (g * k + pg * m) * 255; d[p + 2] = (b * k + pb * m) * 255; d[p + 3] = 255;
+    const glow = smooth(0.4 - 0.34 * bloom, 0.92, l);
+    const hue = pal ? palHue(pal, l * 0.9 + (i % w) / w * 0.35 + drift) : hh + 0.07 + shift * (1 - s);   // nudged toward violet and coral
+    const sat = pal ? 1 : clamp(s * 2.4 + 0.55), light = 0.5 + 0.2 * l;
+    const [r, g, b] = hsl2rgb(hue, sat, light);
+    const [pr, pg, pb] = hsl2rgb(pal ? palHue(pal, haze) : haze + l * 0.25, 0.9, 0.78);   // pastel haze lifts the shadows
+    const k = glow * (0.85 + 0.6 * bloom), m = 0.1 + 0.12 * (1 - glow);
+    d[p] = clamp(r * k + pr * m) * 255; d[p + 1] = clamp(g * k + pg * m) * 255; d[p + 2] = clamp(b * k + pb * m) * 255; d[p + 3] = 255;
   }
   x.putImageData(img, 0, 0);
-  // colour fields and soft "petal" bokeh, in hues taken from the photo
+  // colour fields and large soft blooms, in hues from the photo or the chosen palette
   const fx = src.getContext('2d'); fx.globalCompositeOperation = 'lighter';
-  const pal = []; for (let i = 0; i < 6; i++) { const p = ((rand() * w) | 0) * 4 + ((rand() * h) | 0) * w * 4; pal.push(rgb2hsl(d[p] / 255, d[p + 1] / 255, d[p + 2] / 255)[0]); }
+  const hues = []; for (let i = 0; i < 6; i++) { const p = ((rand() * w) | 0) * 4 + ((rand() * h) | 0) * w * 4; hues.push(pal ? palHue(pal, i / 6 + drift) : rgb2hsl(d[p] / 255, d[p + 1] / 255, d[p + 2] / 255)[0]); }
   for (let i = 0; i < 3; i++) {
     const cx = rand() * w, cy = rand() * h, r = (0.45 + rand() * 0.5) * Math.max(w, h);
-    const [R, G, B] = hsl2rgb(pal[0] + i * 0.29 + 0.06 * (rand() - 0.5), 1, 0.6);
+    const [R, G, B] = hsl2rgb(pal ? hues[i * 2] : hues[0] + i * 0.29 + 0.06 * (rand() - 0.5), 1, 0.6);
     const gr = fx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    gr.addColorStop(0, `rgba(${R * 255 | 0},${G * 255 | 0},${B * 255 | 0},.3)`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    gr.addColorStop(0, `rgba(${R * 255 | 0},${G * 255 | 0},${B * 255 | 0},${0.3 + 0.35 * bloom})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
     fx.fillStyle = gr; fx.fillRect(0, 0, w, h);
   }
-  // large, very soft blooms only where the photo is already bright
   for (let i = 0; i < 10; i++) {
     const cx = rand() * w, cy = rand() * h; if (lumAtCanvas(d, w, h, cx, cy) < 0.5) continue;
     const r = (0.08 + rand() * 0.12) * Math.max(w, h);
-    const [R, G, B] = hsl2rgb(pal[i % pal.length] + 0.1, 1, 0.6);
+    const [R, G, B] = hsl2rgb(hues[i % hues.length] + (pal ? 0 : 0.1), 1, 0.6);
     const gr = fx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    gr.addColorStop(0, `rgba(${R * 255 | 0},${G * 255 | 0},${B * 255 | 0},.28)`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    gr.addColorStop(0, `rgba(${R * 255 | 0},${G * 255 | 0},${B * 255 | 0},${0.25 + 0.35 * bloom})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
     fx.fillStyle = gr; fx.beginPath(); fx.ellipse(cx, cy, r, r * (0.6 + rand() * 0.4), rand() * 3, 0, 6.3); fx.fill();
   }
-  return softBlur(src, W, H, 8);
+  return softBlur(src, W, H, [4, 8, 16, 32][Math.round(o.soft / 100 * 3)]);
 }
 function lumAtCanvas(d, w, h, x, y) { const p = (clamp(y | 0, 0, h - 1) * w + clamp(x | 0, 0, w - 1)) * 4; return (d[p] * 0.3 + d[p + 1] * 0.59 + d[p + 2] * 0.11) / 255; }
 
@@ -267,28 +304,28 @@ const PHRASES = [
   ['PROCESS CMYK', '80 L/CM · 0°/15°/45°/75°'], ['NET WT 0.00 G', 'BEST BEFORE —'], ['FIG. 04', 'SCALE 1:1', 'DO NOT SCALE DRAWING'],
   ['STORE BELOW 25 °C', 'AVOID DIRECT LIGHT'], ['INPUT 5V ⎓ 2A', 'GND · VCC · SIG'], ['BATCH 0427', 'QC PASSED'],
 ];
-function micrographics({ photo, W, H, rand, A, name, srcW, srcH, thumb }) {
+const MICRO_INK = { black: '#111214', white: '#f3f0e8', signal: '#e8452c' };
+function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
   const c = canvas(W, H), x = c.getContext('2d'), S = Math.min(W, H), u = S / 100 * (thumb ? 2 : 1);
-  const lw = Math.max(1, u * 0.08);
-  const dark = '#111214', light = '#f3f0e8', RED = '#e8452c';
-  const inkAt = (fx, fy) => lumAt(A, fx, fy) > 0.5 ? dark : light;
-  const globalInk = A.meanLum > 0.5 ? dark : light;
+  const lw = Math.max(1, u * 0.08), dens = o.density / 100;
+  const dark = '#111214', light = '#f3f0e8', RED = '#e8452c', fixed = MICRO_INK[o.ink];
+  const inkAt = (fx, fy) => fixed || (lumAt(A, fx, fy) > 0.5 ? dark : light);
+  const globalInk = fixed || (A.meanLum > 0.5 ? dark : light);
   x.lineCap = 'butt'; x.lineJoin = 'miter'; x.textBaseline = 'top';
 
-  // hairline grid with crosses on the intersections
-  const cell = u * 8 * (0.9 + rand() * 0.4);
-  x.strokeStyle = globalInk; x.globalAlpha = 0.16; x.lineWidth = lw; x.beginPath();
-  for (let gx = (W % cell) / 2; gx < W; gx += cell) { x.moveTo(gx, 0); x.lineTo(gx, H); }
-  for (let gy = (H % cell) / 2; gy < H; gy += cell) { x.moveTo(0, gy); x.lineTo(W, gy); }
-  x.stroke(); x.globalAlpha = 0.55; x.beginPath();
-  for (let gx = (W % cell) / 2 + cell; gx < W - cell / 2; gx += cell * 2) for (let gy = (H % cell) / 2 + cell; gy < H - cell / 2; gy += cell * 2) {
-    if (salAt(A, gx / W, gy / H) > 0.55) continue;
-    x.moveTo(gx - u * .7, gy); x.lineTo(gx + u * .7, gy); x.moveTo(gx, gy - u * .7); x.lineTo(gx, gy + u * .7);
+  if (o.grid) {     // hairline grid with crosses on the intersections
+    const cell = u * (11 - dens * 5) * (0.9 + rand() * 0.4);
+    x.strokeStyle = globalInk; x.globalAlpha = 0.16; x.lineWidth = lw; x.beginPath();
+    for (let gx = (W % cell) / 2; gx < W; gx += cell) { x.moveTo(gx, 0); x.lineTo(gx, H); }
+    for (let gy = (H % cell) / 2; gy < H; gy += cell) { x.moveTo(0, gy); x.lineTo(W, gy); }
+    x.stroke(); x.globalAlpha = 0.55; x.beginPath();
+    for (let gx = (W % cell) / 2 + cell; gx < W - cell / 2; gx += cell * 2) for (let gy = (H % cell) / 2 + cell; gy < H - cell / 2; gy += cell * 2) {
+      if (salAt(A, gx / W, gy / H) > 0.55) continue;
+      x.moveTo(gx - u * .7, gy); x.lineTo(gx + u * .7, gy); x.moveTo(gx, gy - u * .7); x.lineTo(gx, gy + u * .7);
+    }
+    x.stroke(); x.globalAlpha = 1;
   }
-  x.stroke(); x.globalAlpha = 1;
-
-  // edge rulers
-  const ruler = (horizontal) => {
+  const ruler = horizontal => {
     const len = horizontal ? W : H, step = u;
     x.strokeStyle = globalInk; x.fillStyle = globalInk; x.lineWidth = lw; x.beginPath();
     for (let i = 0, p = 0; p < len; i++, p += step) {
@@ -300,8 +337,6 @@ function micrographics({ photo, W, H, rand, A, name, srcW, srcH, thumb }) {
     for (let i = 10, p = step * 10; p < len - u * 4; i += 10, p += step * 10) horizontal ? x.fillText(String(i), p + u * .3, u * 1.9) : x.fillText(String(i), u * 2.1, p + u * .2);
   };
   ruler(true); ruler(false);
-
-  // registration marks in the corners
   const reg = (cx, cy) => { x.strokeStyle = inkAt(cx / W, cy / H); x.lineWidth = lw * 1.5; x.beginPath(); x.arc(cx, cy, u * 1.4, 0, 6.29); x.moveTo(cx - u * 2.4, cy); x.lineTo(cx + u * 2.4, cy); x.moveTo(cx, cy - u * 2.4); x.lineTo(cx, cy + u * 2.4); x.stroke(); };
   reg(W - u * 5, u * 5); reg(W - u * 5, H - u * 5); reg(u * 6, H - u * 5);
 
@@ -312,10 +347,13 @@ function micrographics({ photo, W, H, rand, A, name, srcW, srcH, thumb }) {
     slots.push({ x: x0 * W + u * 3, y: y0 * H + u * 3.2, w: W / cols - u * 4, h: H / rows - u * 4, s: s + rand() * 0.08, fx: x0 + 0.5 / cols, fy: y0 + 0.5 / rows });
   }
   slots.sort((a, b) => a.s - b.s);
+  const budget = Math.round(3 + dens * (slots.length * 0.55 - 3));    // how many slots may be used
+  slots.length = Math.min(slots.length, budget);
   const take = () => slots.shift();
 
   const id = (rand() * 0xffff | 0).toString(16).toUpperCase().padStart(4, '0');
   const block = (s, lines, accent) => {
+    if (!s) return;
     const ink = inkAt(s.fx, s.fy), fs = u * 1.05;
     x.fillStyle = ink; x.strokeStyle = ink; x.lineWidth = lw * 1.5;
     x.beginPath(); x.moveTo(s.x, s.y); x.lineTo(s.x + Math.min(s.w, u * 16), s.y); x.stroke();
@@ -323,38 +361,33 @@ function micrographics({ photo, W, H, rand, A, name, srcW, srcH, thumb }) {
     x.font = `600 ${fs}px ${MONO}`; x.fillText(lines[0], s.x, s.y + u * .7);
     x.font = `${fs}px ${MONO}`; lines.slice(1).forEach((t, i) => x.fillText(t, s.x, s.y + u * .7 + (i + 1) * fs * 1.35));
   };
-  const n0 = (srcW || W), n1 = (srcH || H);
   const nm = (name || 'UNTITLED').toUpperCase().replace(/[^A-Z0-9]+/g, '-').slice(0, 18);
-  block(take(), [`MOTTLE / SPEC ${id}`, nm, `${n0} × ${n1} PX`, `LUM ${A.meanLum.toFixed(2)} · SAT ${A.meanSat.toFixed(2)}`], true);
+  block(take(), [`MOTTLE / SPEC ${id}`, nm, `${srcW || W} × ${srcH || H} PX`, `LUM ${A.meanLum.toFixed(2)} · SAT ${A.meanSat.toFixed(2)}`], true);
   const phrases = [...PHRASES].sort(() => rand() - 0.5);
-  for (let k = 0; k < 2 + (rand() * 2 | 0); k++) block(take(), phrases[k], false);
-
-  // colour bar from the photo's palette
+  const nBlocks = Math.round(1 + dens * 3);
+  for (let k = 0; k < nBlocks; k++) block(take(), phrases[k], false);
   const sw = take(); if (sw) {
     const ink = inkAt(sw.fx, sw.fy), size = u * 2.6;
     A.palette.slice(0, 5).forEach((p, i) => {
       const px = sw.x + i * (size + u * .5);
       x.fillStyle = `rgb(${p[0] | 0},${p[1] | 0},${p[2] | 0})`; x.fillRect(px, sw.y, size, size);
       x.strokeStyle = ink; x.lineWidth = lw; x.strokeRect(px, sw.y, size, size);
-      x.fillStyle = ink; x.font = `${u * .72}px ${MONO}`; x.save(); x.translate(px + u * .2, sw.y + size + u * .4); x.fillText(hex(...p).slice(1), 0, 0); x.restore();
+      x.fillStyle = ink; x.font = `${u * .72}px ${MONO}`; x.fillText(hex(...p).slice(1), px + u * .2, sw.y + size + u * .4);
     });
   }
-  // icon row
   const ir = take(); if (ir) {
-    const keys = Object.keys(ICONS).sort(() => rand() - 0.5).slice(0, 4 + (rand() * 3 | 0)), s = u * 1.3;
+    const keys = Object.keys(ICONS).sort(() => rand() - 0.5).slice(0, 3 + Math.round(dens * 4)), s = u * 1.3;
     x.strokeStyle = inkAt(ir.fx, ir.fy); x.lineWidth = lw * 1.6; x.lineCap = 'round'; x.lineJoin = 'round';
     keys.forEach((k, i) => { x.save(); x.translate(ir.x + s + i * s * 3, ir.y + s); x.beginPath(); ICONS[k](x, s); x.stroke(); x.restore(); });
     x.lineCap = 'butt'; x.lineJoin = 'miter';
   }
-  // barcode
   const bc = take(); if (bc) {
     const ink = inkAt(bc.fx, bc.fy); let px = bc.x; const bh = u * 4.5, end = bc.x + Math.min(bc.w, u * 18);
     x.fillStyle = ink;
     while (px < end) { const bw = u * (0.12 + (rand() * 3 | 0) * 0.14); if (rand() > 0.4) x.fillRect(px, bc.y, bw, bh); px += bw + u * 0.12; }
     x.font = `${u * .9}px ${MONO}`; x.fillText(Array.from({ length: 12 }, () => rand() * 10 | 0).join(''), bc.x, bc.y + bh + u * .4);
   }
-  // callouts: leader lines from quiet space to the salient regions
-  A.regions.slice(0, 3).forEach((r, i) => {
+  A.regions.slice(0, 1 + Math.round(dens * 2)).forEach((r, i) => {     // callouts to the salient regions
     const s = take(); if (!s) return;
     const tx = r.cx * W, ty = r.cy * H, ink = inkAt(s.fx, s.fy);
     x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = lw * 1.2;
@@ -366,7 +399,6 @@ function micrographics({ photo, W, H, rand, A, name, srcW, srcH, thumb }) {
     x.textAlign = 'left'; x.textBaseline = 'top';
     x.font = `${u * .9}px ${MONO}`; x.fillText(`${r.cls} · ${(r.cx * 100).toFixed(1)}/${(r.cy * 100).toFixed(1)}`, sx - u * 1.1, sy + u * 1.6);
   });
-  // a Swiss index numeral
   const big = take(); if (big) {
     x.fillStyle = inkAt(big.fx, big.fy); x.font = `700 ${u * 7}px ${SANS}`;
     x.fillText(String(1 + (rand() * 98 | 0)).padStart(2, '0'), big.x - u * .4, big.y + u * .2);
@@ -377,6 +409,7 @@ function micrographics({ photo, W, H, rand, A, name, srcW, srcH, thumb }) {
 
 // ---------------- 3. Blotch ----------------
 const INKS = [[24, 40, 112], [92, 20, 30], [20, 20, 24], [12, 68, 74], [70, 34, 96]];
+const BLOTCH_INK = { black: [20, 20, 24], blue: [24, 40, 120], red: [126, 22, 32], green: [14, 74, 58] };
 function inkFrom(A, rand) {
   // the photo's own deepest colour, if it has one, otherwise a real ink
   let best = null, bs = 0;
@@ -384,9 +417,9 @@ function inkFrom(A, rand) {
   if (best && bs > 0.12) { const [r, g, b] = hsl2rgb(best[0], clamp(best[1] * 1.3 + 0.2, 0, 0.85), 0.17); return [r * 255, g * 255, b * 255]; }
   return INKS[(rand() * INKS.length) | 0];
 }
-function blotch({ photo, W, H, rand, A, thumb }) {
+function blotch({ photo, W, H, rand, A, thumb, o }) {
   const k = Math.min(1, (thumb ? 256 : 1100) / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k), n = w * h, S = Math.min(w, h);
-  // shapes: blots, satellites, drips and a couple of oversized letterforms, drawn as a mask
+  const amt = o.amount / 100, bleed = o.bleed / 100;
   const m = canvas(w, h), mx = m.getContext('2d');
   mx.fillStyle = '#000'; mx.fillRect(0, 0, w, h); mx.fillStyle = '#fff'; mx.strokeStyle = '#fff'; mx.lineCap = 'round';
   const blot = (cx, cy, r) => {
@@ -400,50 +433,49 @@ function blotch({ photo, W, H, rand, A, thumb }) {
     for (let i = 0; i < 6 + rand() * 10; i++) { const a = rand() * 6.28, d = r * (1.1 + rand() * 0.9), s = r * (0.02 + rand() * 0.08); mx.beginPath(); mx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, s, 0, 6.29); mx.fill(); }
     if (rand() < 0.45) { const dx = cx + (rand() - 0.5) * r, len = r * (1 + rand() * 2.5); mx.lineWidth = r * (0.08 + rand() * 0.1); mx.beginPath(); mx.moveTo(dx, cy); mx.lineTo(dx + (rand() - .5) * r * .2, cy + len); mx.stroke(); mx.beginPath(); mx.arc(dx, cy + len, mx.lineWidth * 0.9, 0, 6.29); mx.fill(); }
   };
-  const nb = 4 + (rand() * 4 | 0);
+  const nb = 2 + Math.round(amt * 7 + rand() * 2);
   for (let i = 0; i < nb; i++) {
     const edge = rand() < 0.6, cx = edge ? (rand() < 0.5 ? rand() * 0.25 : 0.75 + rand() * 0.25) * w : rand() * w, cy = rand() * h;
-    blot(cx, cy, S * (0.035 + Math.pow(rand(), 1.6) * 0.15));
+    blot(cx, cy, S * (0.035 + Math.pow(rand(), 1.6) * 0.15) * (0.65 + amt * 0.7));
   }
-  const glyphs = 'aegRsQ&mo';
-  for (let i = 0; i < 1 + (rand() < 0.5 ? 1 : 0); i++) {
-    mx.save(); mx.translate((rand() < 0.5 ? 0.12 : 0.88) * w + (rand() - .5) * w * .1, (0.3 + rand() * 0.6) * h); mx.rotate((rand() - 0.5) * 0.5);
-    mx.globalAlpha = 0.85; mx.font = `700 ${S * (0.45 + rand() * 0.25)}px ${SERIF}`; mx.textAlign = 'center'; mx.textBaseline = 'middle';
-    mx.fillText(glyphs[(rand() * glyphs.length) | 0], 0, 0); mx.restore();
+  if (o.letters) {
+    const glyphs = 'aegRsQ&mo';
+    for (let i = 0; i < 1 + (rand() < 0.5 ? 1 : 0); i++) {
+      mx.save(); mx.translate((rand() < 0.5 ? 0.12 : 0.88) * w + (rand() - .5) * w * .1, (0.3 + rand() * 0.6) * h); mx.rotate((rand() - 0.5) * 0.5);
+      mx.globalAlpha = 0.85; mx.font = `700 ${S * (0.45 + rand() * 0.25)}px ${SERIF}`; mx.textAlign = 'center'; mx.textBaseline = 'middle';
+      mx.fillText(glyphs[(rand() * glyphs.length) | 0], 0, 0); mx.restore();
+    }
   }
   const md = mx.getImageData(0, 0, w, h).data, F = new Float32Array(n);
   for (let i = 0; i < n; i++) F[i] = md[i * 4] / 255;
   // ink also pools in the photo's deepest shadows
   const ph = fit(photo, Math.max(w, h)), pd = ctx2d(ph).getImageData(0, 0, ph.width, ph.height).data;
-  const lumArr = new Float32Array(n); const sorted = [];
+  const lumArr = new Float32Array(n), sorted = [];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const p = (Math.min(ph.height - 1, (y * ph.height / h) | 0) * ph.width + Math.min(ph.width - 1, (x * ph.width / w) | 0)) * 4;
     const l = (pd[p] * 0.299 + pd[p + 1] * 0.587 + pd[p + 2] * 0.114) / 255; lumArr[y * w + x] = l; if ((x + y) % 7 === 0) sorted.push(l);
   }
-  sorted.sort((a, b) => a - b); const p12 = sorted[Math.floor(sorted.length * 0.12)] ?? 0.1;
-  for (let i = 0; i < n; i++) F[i] = Math.max(F[i], smooth(p12 + 0.05, p12 - 0.05, lumArr[i]) * 0.6);
-  // bleed: blur, then a noisy threshold gives feathered, irregular edges
-  blur3(F, w, h, S * 0.012);
+  sorted.sort((a, b) => a - b); const p12 = sorted[Math.floor(sorted.length * (0.05 + amt * 0.12))] ?? 0.1;
+  for (let i = 0; i < n; i++) F[i] = Math.max(F[i], smooth(p12 + 0.05, p12 - 0.05, lumArr[i]) * (0.35 + amt * 0.4));
+  blur3(F, w, h, S * (0.006 + bleed * 0.014));
   const N = fbm(w, h, S * 0.08, 4, rand), fine = valueNoise(w, h, Math.max(1.5, S * 0.004), rand), cap = fbm(w, h, S * 0.02, 3, rand);
-  // big soft water stains, very light, with a dried rim
   const stain = new Float32Array(n);
-  for (let i = 0; i < 2 + (rand() * 2 | 0); i++) {
+  for (let i = 0; i < 1 + Math.round(amt * 2 + rand()); i++) {
     const cx = rand() * w, cy = rand() * h, r = S * (0.12 + rand() * 0.22);
     for (let y = Math.max(0, cy - r * 1.3 | 0); y < Math.min(h, cy + r * 1.3); y++) for (let x = Math.max(0, cx - r * 1.3 | 0); x < Math.min(w, cx + r * 1.3); x++) {
       const i2 = y * w + x, d = Math.hypot(x - cx, y - cy) / r + (N[i2] - 0.5) * 0.5;
       stain[i2] = Math.max(stain[i2], d < 1 ? 0.025 + 0.11 * Math.exp(-(((1 - d) / 0.04) ** 2)) : 0);
     }
   }
-  const ink = inkFrom(A, rand), out = canvas(w, h), oc = out.getContext('2d'), img = oc.createImageData(w, h), d = img.data;
-  const t = 0.42;
+  const ink = BLOTCH_INK[o.ink] || inkFrom(A, rand), out = canvas(w, h), oc = out.getContext('2d'), img = oc.createImageData(w, h), d = img.data;
+  const t = 0.42, na = 0.2 + bleed * 0.2, ca = 0.12 + bleed * 0.2;
   for (let i = 0; i < n; i++) {
-    const e = F[i] + (N[i] - 0.5) * 0.3 + (cap[i] - 0.5) * 0.22 * smooth(0.15, 0.45, F[i]);  // capillary edge
+    const e = F[i] + (N[i] - 0.5) * na + (cap[i] - 0.5) * ca * smooth(0.15, 0.45, F[i]);   // capillary edge
     const core = smooth(t - 0.02, t + 0.1, e);
     const rim = e > t ? Math.exp(-(((e - t - 0.04) / 0.045) ** 2)) : 0;    // wet ink dries darker at its edge
-    const halo = smooth(t - 0.22, t, e) * (1 - core) * 0.16;              // the paper soaking up the carrier
+    const halo = smooth(t - 0.22, t, e) * (1 - core) * (0.08 + bleed * 0.14); // the paper soaking up the carrier
     const pool = 0.5 + 0.3 * smooth(t + 0.05, t + 0.45, e);               // thicker where it pooled deepest
-    let dens = core * (pool + (fine[i] - 0.5) * 0.28 + (N[i] - 0.5) * 0.25) + rim * 0.38 + halo + stain[i];
-    dens = clamp(dens, 0, 0.97);
+    const dens = clamp(core * (pool + (fine[i] - 0.5) * 0.28 + (N[i] - 0.5) * 0.25) + rim * 0.38 + halo + stain[i], 0, 0.97);
     const p = i * 4;
     d[p] = 255 - dens * (255 - ink[0]); d[p + 1] = 255 - dens * (255 - ink[1]); d[p + 2] = 255 - dens * (255 - ink[2]); d[p + 3] = 255;
   }
@@ -453,116 +485,267 @@ function blotch({ photo, W, H, rand, A, thumb }) {
 }
 
 // ---------------- 4. Computer Vision ----------------
-async function faces(photo) {
-  if (!('FaceDetector' in window)) return [];
-  try {
-    const fd = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 6 });
-    const list = await Promise.race([fd.detect(photo), new Promise(r => setTimeout(() => r([]), 1500))]);
-    return list.map(f => ({ x0: f.boundingBox.x / photo.width, y0: f.boundingBox.y / photo.height, x1: (f.boundingBox.x + f.boundingBox.width) / photo.width, y1: (f.boundingBox.y + f.boundingBox.height) / photo.height,
-      marks: (f.landmarks || []).flatMap(l => l.locations.map(p => [p.x / photo.width, p.y / photo.height])) }));
-  } catch { return []; }
+// Four looks after detection software and the editorial work that borrows from it:
+// Detect (labelled boxes), Editorial (blue tags with leader lines), CCTV (framed feed with close-ups),
+// Focus (blurred frame with sharp windows). Boxes come from the on-device detector when it is
+// available, otherwise from the saliency regions.
+const CV_COLOR = { green: '#2bd94f', blue: '#2234ff', lime: '#c8f53c', white: '#ffffff' };
+const DETECT_MIX = ['#a23be8', '#2bd94f', '#c8f53c', '#ff3d6e', '#36c5ff', '#2bd94f'];
+const textOn = col => ['#2234ff', '#a23be8', '#2a35ff'].includes(col) ? '#ffffff' : '#0b0b0b';
+const PIX = {
+  cursor: ['#.........', '##........', '#w#.......', '#ww#......', '#www#.....', '#wwww#....', '#wwwww#...', '#wwwwww#..', '#wwww####.', '#w#ww#....', '##.#ww#...', '#...#ww#..', '.....##...'],
+  folder: ['.####.......', '#yyyy#######', '#yyyyyyyyyy#', '############', '#yyyyyyyyyy#', '#yyyyyyyyyy#', '#yyyyyyyyyy#', '#yyyyyyyyyy#', '############'],
+  warn: ['.....#.....', '....#y#....', '...#yyy#...', '...#y#y#...', '..#yy#yy#..', '..#yy#yy#..', '.#yyyyyyy#.', '.#yyy#yyy#.', '#yyyyyyyyy#', '###########'],
+};
+const PIX_COL = { '#': '#1a1a12', y: '#f3e27a', w: '#ffffff' };
+function pixelIcon(x, name, px, py, s, yellow = '#f3e27a') {
+  PIX[name].forEach((row, j) => [...row].forEach((ch, i) => { if (ch === '.') return; x.fillStyle = ch === 'y' ? yellow : PIX_COL[ch]; x.fillRect(px + i * s, py + j * s, Math.ceil(s), Math.ceil(s)); }));
+  return { x0: px, y0: py, x1: px + PIX[name][0].length * s, y1: py + PIX[name].length * s };
 }
-async function vision({ photo, W, H, rand, A, thumb }) {
-  const c = canvas(W, H), x = c.getContext('2d'), S = Math.min(W, H), u = S / 100 * (thumb ? 1.8 : 1.25);
-  const lw = Math.max(1, u * 0.18), G = '#3dff8b', AMB = '#ffb21f', CY = '#5fd6ff', RED = '#ff3b30';
-  x.textBaseline = 'middle';
-  const face = thumb ? [] : await faces(photo);
-  // scanlines
-  x.fillStyle = 'rgba(0,0,0,.07)'; for (let y = 0; y < H; y += Math.max(2, u * .35)) x.fillRect(0, y, W, Math.max(1, u * .12));
-  const tab = (tx, ty, text, col, below) => {
-    x.font = `600 ${u * 1.25}px ${MONO}`; const tw = x.measureText(text).width + u * 1.2, th = u * 2.1;
-    const yy = below ? ty : ty - th; x.fillStyle = col; x.fillRect(tx, yy, tw, th); x.fillStyle = '#071008'; x.fillText(text, tx + u * .6, yy + th / 2 + u * .05);
-  };
-  const brackets = (x0, y0, x1, y1, col, wgt) => {
-    const l = Math.min(x1 - x0, y1 - y0) * 0.18 + u;
-    x.strokeStyle = col; x.lineWidth = wgt; x.beginPath();
-    [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]].forEach(([px, py, sx, sy]) => { x.moveTo(px + sx * l, py); x.lineTo(px, py); x.lineTo(px, py + sy * l); });
-    x.stroke();
-    x.globalAlpha = 0.45; x.lineWidth = Math.max(1, wgt * 0.35); x.strokeRect(x0, y0, x1 - x0, y1 - y0); x.globalAlpha = 1;
-  };
-  const tid = () => (rand() * 0xffff | 0).toString(16).toUpperCase().padStart(4, '0');
+const toPx = (b, W, H) => ({ x0: b.x0 * W, y0: b.y0 * H, x1: b.x1 * W, y1: b.y1 * H });
+const overlap = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+const upper = s => s.toUpperCase();
+const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 
-  let main = A.regions[0];
-  const boxes = face.length ? face.map((f, i) => ({ ...f, cls: 'FACE', conf: 0.9 + rand() * 0.09, face: true, cx: (f.x0 + f.x1) / 2, cy: (f.y0 + f.y1) / 2 })) : [];
-  if (!boxes.length && main) boxes.push({ ...main, cls: 'SUBJECT' });
-  if (!boxes.length) boxes.push({ x0: 0.3, y0: 0.3, x1: 0.7, y1: 0.7, cx: 0.5, cy: 0.5, conf: 0.51, cls: 'SUBJECT' });
-  main = boxes[0];
-  const pad = (b, k) => ({ x0: clamp(b.x0 - k), y0: clamp(b.y0 - k), x1: clamp(b.x1 + k), y1: clamp(b.y1 + k) });
-
-  // secondary detections
-  A.regions.slice(face.length ? 0 : 1, 4).forEach((r, i) => {
-    const b = pad(r, 0.01), col = i % 2 ? CY : AMB;
-    const X0 = b.x0 * W, Y0 = b.y0 * H, X1 = b.x1 * W, Y1 = b.y1 * H;
-    if ((X1 - X0) * (Y1 - Y0) > W * H * 0.7) return;
-    x.setLineDash([u * .8, u * .6]); x.strokeStyle = col; x.lineWidth = Math.max(1, lw * .6); x.strokeRect(X0, Y0, X1 - X0, Y1 - Y0); x.setLineDash([]);
-    tab(X0, Y1, `${r.cls} ${r.conf.toFixed(2)}`, col, true);
-  });
-
-  // main target: pixel grid, brackets, crosshair, label
-  boxes.forEach((b0, bi) => {
-    const b = pad(b0, 0.015), X0 = b.x0 * W, Y0 = b.y0 * H, X1 = b.x1 * W, Y1 = b.y1 * H, gs = Math.max(u * 1.6, (X1 - X0) / 24);
-    x.strokeStyle = G; x.globalAlpha = 0.16; x.lineWidth = Math.max(1, u * .06); x.beginPath();
-    for (let gx = X0; gx <= X1; gx += gs) { x.moveTo(gx, Y0); x.lineTo(gx, Y1); }
-    for (let gy = Y0; gy <= Y1; gy += gs) { x.moveTo(X0, gy); x.lineTo(X1, gy); }
-    x.stroke();
-    // sampled cells along the subject's edges
-    x.fillStyle = G;
-    for (let gy = Y0; gy < Y1; gy += gs) for (let gx = X0; gx < X1; gx += gs) {
-      const s = salAt(A, (gx + gs / 2) / W, (gy + gs / 2) / H), sr = salAt(A, (gx + gs * 1.5) / W, (gy + gs / 2) / H);
-      if (Math.abs(s - sr) > 0.12 && rand() < 0.7) { x.globalAlpha = 0.22; x.fillRect(gx + 1, gy + 1, gs - 2, gs - 2); }
-    }
-    x.globalAlpha = 1;
-    brackets(X0, Y0, X1, Y1, G, lw * 1.6);
-    if (b0.face && b0.marks?.length) {   // landmark mesh
-      x.strokeStyle = G; x.fillStyle = G; x.lineWidth = Math.max(1, u * .1); x.globalAlpha = 0.8; x.beginPath();
-      b0.marks.forEach((p, i) => { const px = p[0] * W, py = p[1] * H; i ? x.lineTo(px, py) : x.moveTo(px, py); }); x.stroke();
-      b0.marks.forEach(p => { x.beginPath(); x.arc(p[0] * W, p[1] * H, u * .35, 0, 6.29); x.fill(); }); x.globalAlpha = 1;
-    }
-    const cx = b0.cx * W, cy = b0.cy * H;
-    if (bi === 0) {
-      x.strokeStyle = G; x.globalAlpha = 0.35; x.lineWidth = Math.max(1, u * .08); x.setLineDash([u * .5, u * .9]);
-      x.beginPath(); x.moveTo(0, cy); x.lineTo(X0, cy); x.moveTo(X1, cy); x.lineTo(W, cy); x.moveTo(cx, 0); x.lineTo(cx, Y0); x.moveTo(cx, Y1); x.lineTo(cx, H); x.stroke();
-      x.setLineDash([]); x.globalAlpha = 1;
-    }
-    x.strokeStyle = G; x.lineWidth = lw; x.beginPath(); x.arc(cx, cy, u * 1.6, 0, 6.29);
-    x.moveTo(cx - u * 2.8, cy); x.lineTo(cx - u * .8, cy); x.moveTo(cx + u * .8, cy); x.lineTo(cx + u * 2.8, cy);
-    x.moveTo(cx, cy - u * 2.8); x.lineTo(cx, cy - u * .8); x.moveTo(cx, cy + u * .8); x.lineTo(cx, cy + u * 2.8); x.stroke();
-    tab(X0, Y0, `${b0.cls}_${String(bi + 1).padStart(2, '0')}  ${b0.conf.toFixed(2)}`, G, false);
-    x.font = `${u * 1.05}px ${MONO}`; x.fillStyle = G;
-    x.fillText(`ID ${tid()} · TRACKING · ${Math.round(X1 - X0)}×${Math.round(Y1 - Y0)}`, X0, Y1 + u * 1.4);
-    x.fillText(`X ${Math.round(cx)}  Y ${Math.round(cy)}`, cx + u * 2.2, cy - u * 2.2);
-  });
-
-  // HUD panel, top-left: real numbers from this photo
-  const px0 = u * 3, py0 = u * 3;
-  x.fillStyle = 'rgba(4,10,6,.55)'; x.fillRect(px0, py0, u * 24, u * 17);
-  x.strokeStyle = G; x.lineWidth = Math.max(1, u * .1); x.strokeRect(px0, py0, u * 24, u * 17);
-  x.fillStyle = G; x.font = `700 ${u * 1.3}px ${MONO}`; x.fillText('MOTTLE//VISION 1.0', px0 + u, py0 + u * 1.8);
-  x.fillStyle = RED; x.beginPath(); x.arc(px0 + u * 21.2, py0 + u * 1.8, u * .55, 0, 6.29); x.fill();
-  x.fillStyle = G; x.font = `${u * 1.05}px ${MONO}`;
-  const now = new Date(), ts = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${now.toTimeString().slice(0, 8)}`;
-  [ts, `OBJ ${boxes.length + Math.min(3, A.regions.length - (face.length ? 0 : 1))} · ${face.length ? 'FACE LOCK' : 'NO FACE · SCANNING'}`,
-   `LUM ${A.meanLum.toFixed(2)}  SAT ${A.meanSat.toFixed(2)}`, `CONF ${main.conf.toFixed(2)}  LAT ${(8 + rand() * 30).toFixed(1)}MS`]
-    .forEach((t, i) => x.fillText(t, px0 + u, py0 + u * (4 + i * 1.7)));
-  // luminance histogram, from the photo
-  const hx = px0 + u, hy = py0 + u * 15.8, hw = u * 22, mxh = Math.max(...A.hist);
-  x.globalAlpha = 0.85;
-  A.hist.forEach((v, i) => { const bh = v / mxh * u * 4.2; x.fillRect(hx + i * hw / 32, hy - bh, hw / 32 - Math.max(1, u * .1), bh); });
-  x.globalAlpha = 1;
-  // frame corners and a bottom ruler
-  const fc = u * 4; x.strokeStyle = G; x.lineWidth = lw; x.beginPath();
-  [[u, u, 1, 1], [W - u, u, -1, 1], [u, H - u, 1, -1], [W - u, H - u, -1, -1]].forEach(([px, py, sx, sy]) => { x.moveTo(px + sx * fc, py); x.lineTo(px, py); x.lineTo(px, py + sy * fc); });
+function objectsFor(dets, A) {
+  let objs = (dets || []).map(d => ({ ...d }));
+  if (!objs.length) objs = A.regions.slice(0, 4).map((r, i) => ({ cls: i ? r.cls.toLowerCase() : 'subject', score: r.conf, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }));
+  if (!objs.length) objs = [{ cls: 'subject', score: 0.5, x0: 0.3, y0: 0.25, x1: 0.7, y1: 0.8 }];
+  const ar = o => (o.x1 - o.x0) * (o.y1 - o.y0);
+  const people = objs.filter(o => o.cls === 'person');
+  const main = (people.length ? people : objs).reduce((a, b) => ar(b) * b.score > ar(a) * a.score ? b : a);
+  return [main, ...objs.filter(o => o !== main)].slice(0, 8);
+}
+// head and feet of an upright person; the head is centred on skin tones in the top band when there are any
+function partsOf(o, photo) {
+  if (o.cls !== 'person') return null;
+  const pw = photo.width, ph = photo.height, bw = (o.x1 - o.x0) * pw, bh = (o.y1 - o.y0) * ph;
+  if (bh < bw * 1.15 || bh < 24) return null;
+  let cx = (o.x0 + o.x1) / 2;
+  const band = { x: Math.round(o.x0 * pw), y: Math.round(o.y0 * ph), w: Math.max(1, Math.round(bw)), h: Math.max(1, Math.round(bh * 0.2)) };
+  const d = ctx2d(photo).getImageData(band.x, band.y, band.w, band.h).data;
+  let sx = 0, n = 0;
+  for (let i = 0, p = 0; p < d.length; i++, p += 4) {
+    const r = d[p], g = d[p + 1], b = d[p + 2];
+    const cb = 128 - 0.169 * r - 0.331 * g + 0.5 * b, cr = 128 + 0.5 * r - 0.419 * g - 0.081 * b;
+    if (r > 60 && cr > 135 && cr < 180 && cb > 85 && cb < 135) { sx += i % band.w; n++; }
+  }
+  if (n > band.w * band.h * 0.03) cx = (band.x + sx / n) / pw;
+  const hs = Math.min(bw * 0.55, bh * 0.15) / pw, hh = hs * pw / ph * 1.25;
+  const head = { x0: clamp(cx - hs * 0.6), y0: o.y0, x1: clamp(cx + hs * 0.6), y1: o.y0 + hh };
+  const feet = { x0: o.x0, y0: o.y1 - (o.y1 - o.y0) * 0.13, x1: o.x1, y1: o.y1 };
+  return { head, feet };
+}
+function backdropLayer(src, sw, sh, W, H, kind) {
+  if (kind === 'original') return null;
+  const c = canvas(W, H), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high';
+  if (kind === 'blur') {
+    const small = canvas(Math.max(8, W / 12), Math.max(8, H / 12)); const sx = small.getContext('2d'); sx.imageSmoothingQuality = 'high'; sx.drawImage(src, 0, 0, sw, sh, 0, 0, small.width, small.height);
+    x.drawImage(softBlur(small, W, H, 4), 0, 0);
+    return c;
+  }
+  x.drawImage(src, 0, 0, sw, sh, 0, 0, W, H);
+  const img = x.getImageData(0, 0, W, H), d = img.data;
+  for (let p = 0; p < d.length; p += 4) {
+    let l = (d[p] * 0.299 + d[p + 1] * 0.587 + d[p + 2] * 0.114) / 255;
+    l = clamp((l - 0.5) * 1.25 + 0.5); l = l * l * (3 - 2 * l) * 0.35 + l * 0.65;     // a firmer, newsprint-like grey
+    d[p] = d[p + 1] = d[p + 2] = l * 255;
+  }
+  x.putImageData(img, 0, 0);
+  return c;
+}
+// draw a region of the source (0..1 box) into a destination rectangle, cropped to its aspect
+function drawCrop(x, src, sw, sh, b, dx, dy, dw, dh, mono) {
+  let rw = (b.x1 - b.x0) * sw, rh = (b.y1 - b.y0) * sh;
+  const cx = (b.x0 + b.x1) / 2 * sw, cy = (b.y0 + b.y1) / 2 * sh, want = dw / dh;
+  if (rw / rh > want) rh = rw / want; else rw = rh * want;
+  const k = Math.min(1, sw / rw, sh / rh); rw *= k; rh *= k;
+  const x0 = clamp(cx - rw / 2, 0, sw - rw), y0 = clamp(cy - rh / 2, 0, sh - rh);
+  if (!mono) { x.drawImage(src, x0, y0, rw, rh, dx, dy, dw, dh); return; }
+  const t = canvas(dw, dh), tx = t.getContext('2d', { willReadFrequently: true }); tx.imageSmoothingQuality = 'high';
+  tx.drawImage(src, x0, y0, rw, rh, 0, 0, t.width, t.height);
+  const img = tx.getImageData(0, 0, t.width, t.height), d = img.data;
+  for (let p = 0; p < d.length; p += 4) { const l = clamp(((d[p] * 0.299 + d[p + 1] * 0.587 + d[p + 2] * 0.114) / 255 - 0.5) * 1.2 + 0.5) * 255; d[p] = d[p + 1] = d[p + 2] = l; }
+  tx.putImageData(img, 0, 0); x.drawImage(t, dx, dy);
+}
+// a filled label; returns its rectangle
+function tag(x, text, px, py, { bg, fg, size, font, pad = 0.55, sub, subSize }) {
+  x.font = `${font} ${size}px ${font.includes('mono') ? MONO : SANS}`.replace(' mono', '');
+  const tw = x.measureText(text).width;
+  let sw = 0; if (sub) { x.font = `500 ${subSize}px ${MONO}`; sw = x.measureText(sub).width + size * 0.4; }
+  const w = tw + sw + size * pad * 2, h = size * 1.45;
+  x.fillStyle = bg; x.fillRect(px, py, w, h);
+  x.fillStyle = fg; x.textBaseline = 'middle';
+  x.font = `${font} ${size}px ${font.includes('mono') ? MONO : SANS}`.replace(' mono', ''); x.fillText(text, px + size * pad, py + h / 2 + size * 0.04);
+  if (sub) { x.globalAlpha = 0.75; x.font = `500 ${subSize}px ${MONO}`; x.fillText(sub, px + size * pad + tw + size * 0.4, py + h / 2 + size * 0.06); x.globalAlpha = 1; }
+  return { x0: px, y0: py, x1: px + w, y1: py + h };
+}
+// choose a free spot of size w×h beside a target rectangle
+function placeBeside(t, w, h, taken, W, H, m, gap) {
+  const cy = (t.y0 + t.y1) / 2, cands = [];
+  for (const side of [1, -1]) for (const dy of [0, -0.7, 0.7, -1.4, 1.4]) {
+    const x0 = side > 0 ? t.x1 + gap : t.x0 - gap - w, y0 = cy - h / 2 + dy * h;
+    const cx0 = clamp(x0, m, W - m - w), cy0 = clamp(y0, m, H - m - h);
+    const r = { x0: cx0, y0: cy0, x1: cx0 + w, y1: cy0 + h };
+    const cost = taken.reduce((s, o) => s + overlap(r, o), 0) + Math.abs(cx0 - x0) * h * 2 + Math.abs(cy0 - y0) * w * 0.5 + Math.abs(dy) * w * h * 0.05;
+    cands.push({ r, cost, side });
+  }
+  cands.sort((a, b) => a.cost - b.cost);
+  return cands[0];
+}
+function leader(x, from, to, col, lw) {    // elbow line from a label edge to a box edge
+  x.strokeStyle = col; x.lineWidth = lw; x.beginPath();
+  const right = from.x0 > to.x1, left = from.x1 < to.x0;
+  const fy = (from.y0 + from.y1) / 2, fx = right ? from.x0 : left ? from.x1 : (from.x0 + from.x1) / 2;
+  const tx = right ? to.x1 : left ? to.x0 : (to.x0 + to.x1) / 2;
+  const ty = clamp(fy, to.y0, to.y1);
+  x.moveTo(fx, fy); x.lineTo(tx, fy); if (ty !== fy) x.lineTo(tx, ty);
   x.stroke();
-  x.globalAlpha = 0.7; x.beginPath();
-  for (let i = 0, p = W * 0.3; p < W * 0.7; i++, p += u) { const l = i % 5 ? u * .6 : u * 1.2; x.moveTo(p, H - u * 2); x.lineTo(p, H - u * 2 - l); }
-  x.stroke(); x.globalAlpha = 1;
-  x.font = `${u * 1.05}px ${MONO}`; x.textAlign = 'right'; x.fillText(`FRAME ${String(rand() * 99999 | 0).padStart(5, '0')} · REC`, W - u * 3, H - u * 3.2); x.textAlign = 'left';
+}
+function inset(x, src, sw, sh, target, t, W, H, taken, { size, mono, col, lw, m, label, labelSize }) {
+  const a = clamp(((target.x1 - target.x0) * sw) / ((target.y1 - target.y0) * sh), 0.75, 1.5);
+  const w = size * Math.sqrt(a), h = size / Math.sqrt(a);
+  const spot = placeBeside(t, w, h, taken, W, H, m, size * 0.35), r = spot.r;
+  drawCrop(x, src, sw, sh, target, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0, mono);
+  x.strokeStyle = col; x.lineWidth = lw; x.strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+  x.beginPath();     // two lines tie the close-up back to what it shows
+  if (r.x0 >= t.x1) { x.moveTo(r.x0, r.y0); x.lineTo(t.x1, t.y0); x.moveTo(r.x0, r.y1); x.lineTo(t.x1, t.y1); }
+  else { x.moveTo(r.x1, r.y0); x.lineTo(t.x0, t.y0); x.moveTo(r.x1, r.y1); x.lineTo(t.x0, t.y1); }
+  x.stroke();
+  if (label) { x.fillStyle = '#ffffff'; x.font = `500 ${labelSize}px ${MONO}`; x.textBaseline = 'bottom'; x.fillText(label, r.x0, r.y0 - labelSize * 0.3); }
+  taken.push(r);
+  return r;
+}
+
+function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections }) {
+  const c = canvas(W, H), x = c.getContext('2d'), S = Math.min(W, H), u = S / 100 * (thumb ? 1.5 : 1);
+  const look = o.look, custom = (o.labels || '').split(',').map(s => s.trim()).filter(Boolean);
+  const sw = srcW || src.width, sh = srcH || src.height;
+  const bd = backdropLayer(src, sw, sh, W, H, o.backdrop);
+  if (bd) x.drawImage(bd, 0, 0);
+  const objs = objectsFor(detections, A), main = objs[0], parts = partsOf(main, photo);
+  const pick = (i, fallback) => o.color !== 'auto' ? CV_COLOR[o.color] : fallback(i);
+  const hexId = () => '#' + (rand() * 0xffffff | 0).toString(36).toUpperCase().padStart(6, '0').slice(-6);
+  const m = u * 3, taken = [];
+  const now = new Date();
+  x.lineJoin = 'miter';
+
+  if (look === 'detect') {
+    const shown = objs.slice(0, 7), lr = [...shown].sort((p, q) => p.x0 - q.x0);   // typed names read left to right
+    shown.forEach((ob, i) => {
+      const b = toPx(ob, W, H), col = pick(i, j => DETECT_MIX[j % DETECT_MIX.length]);
+      x.strokeStyle = col; x.lineWidth = Math.max(1, u * 0.34); x.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+      const size = u * 2.3, th = size * 1.45;
+      const ty = b.y0 - th >= 0 ? b.y0 - th : b.y0;
+      taken.push(b, tag(x, custom[lr.indexOf(ob)] || ob.cls, b.x0 - Math.max(1, u * 0.17), ty, { bg: col, fg: textOn(col), size, font: '500 mono', sub: ob.score.toFixed(2), subSize: size * 0.6 }));
+    });
+    if (o.closeups && parts) {
+      const t = toPx(parts.head, W, H);
+      inset(x, src, sw, sh, parts.head, t, W, H, taken, { size: S * 0.2, mono: o.backdrop === 'mono', col: pick(0, () => DETECT_MIX[0]), lw: Math.max(1, u * 0.3), m, label: hexId(), labelSize: u * 1.6 });
+    }
+  }
+
+  if (look === 'editorial') {
+    const col = pick(0, () => '#2234ff'), lw = Math.max(1, u * 0.22);
+    const mb = toPx(main, W, H);
+    const head = parts && toPx({ x0: parts.head.x0 - 0.02, y0: Math.max(0, parts.head.y0 - 0.01), x1: parts.head.x1 + 0.02, y1: parts.head.y1 + 0.01 }, W, H);
+    // typed names go one per detected thing, left to right; otherwise the subject, its head and a few others
+    const named = custom.length ? objs.slice(0, Math.max(1, Math.min(custom.length, 7))).map(ob => toPx(ob, W, H)).sort((a, b) => a.x0 - b.x0) : null;
+    const boxes = named || [mb, ...(head ? [head] : []), ...objs.slice(1, 4).map(ob => toPx(ob, W, H))];
+    x.strokeStyle = col; x.lineWidth = lw;
+    boxes.forEach(b => x.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0));
+    taken.push(...boxes.map(b => ({ ...b })));
+    const labels = named ? custom.slice(0, named.length)
+      : [main.cls === 'person' ? 'Subject 01' : main.cls, ...(head ? ['In focus'] : []), ...objs.slice(1, 4).map(ob => ob.cls)];
+    const size = u * 1.55;
+    labels.slice(0, 7).forEach((text, i) => {
+      const target = boxes[i] || mb;
+      x.font = `700 ${size}px ${SANS}`;
+      const w = x.measureText(upper(text)).width + size * 1.1, h = size * 1.5;
+      const spot = placeBeside(target, w, h, taken, W, H, m, u * 4);
+      const r = tag(x, upper(text), spot.r.x0, spot.r.y0, { bg: col, fg: textOn(col), size, font: '700' });
+      leader(x, r, target, col, lw);
+      taken.push(r);
+    });
+  }
+
+  if (look === 'cctv') {
+    const col = pick(0, () => '#2a35ff'), lw = Math.max(1, u * 0.28), white = '#ffffff';
+    x.fillStyle = 'rgba(0,0,0,.06)'; for (let y = 0; y < H; y += Math.max(2, u * 0.4)) x.fillRect(0, y, W, Math.max(1, u * 0.12));
+    const f = { x0: m * 1.2, y0: m * 1.2, x1: W - m * 1.2, y1: H - m * 1.2 };
+    x.strokeStyle = white; x.lineWidth = Math.max(1, u * 0.3); x.strokeRect(f.x0, f.y0, f.x1 - f.x0, f.y1 - f.y0);
+    x.beginPath(); for (const fx of [0.43, 0.6]) { x.moveTo(W * fx, f.y0 - u * 1.2); x.lineTo(W * fx, f.y0 + u * 1.2); } x.stroke();
+    const hs = u * 2.8; x.fillStyle = white; x.textBaseline = 'top';
+    x.font = `600 ${hs}px ${MONO}`; x.fillText('CCTV 01', f.x0 + u * 3, f.y0 + u * 2.5);
+    x.fillText(upper(custom[0] || 'Subject in view').slice(0, 22), f.x0 + u * 3, f.y0 + u * 2.5 + hs * 1.3);
+    x.textAlign = 'right';
+    x.fillText(now.toTimeString().slice(0, 8).split(':').join(' : '), f.x1 - u * 3, f.y0 + u * 2.5);
+    x.fillText(`SCENE ${String(1 + (rand() * 19 | 0)).padStart(2, '0')}/20`, f.x1 - u * 3, f.y0 + u * 2.5 + hs * 1.3);
+    x.textAlign = 'left';
+    taken.push({ x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y0 + u * 2.5 + hs * 2.6 });
+    const ts = u * 1.6, boxes = [];
+    if (parts) {
+      boxes.push([toPx(parts.head, W, H), custom[1] || 'Subject'], [toPx(parts.feet, W, H), custom[2] || 'Under']);
+    } else boxes.push([toPx(main, W, H), custom[1] || main.cls]);
+    objs.slice(1, 4).forEach((ob, i) => boxes.push([toPx(ob, W, H), custom[3 + i] || ob.cls]));
+    boxes.forEach(([b, label]) => {
+      x.strokeStyle = col; x.lineWidth = lw; x.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+      x.font = `700 ${ts}px ${SANS}`; const tw = x.measureText(upper(label)).width + ts * 1.1;
+      tag(x, upper(label), b.x1 - tw, b.y0 - ts * 1.45, { bg: col, fg: textOn(col), size: ts, font: '700' });
+      taken.push(b);
+    });
+    if (o.closeups) {
+      const targets = parts ? [parts.head, parts.feet] : [main];
+      targets.forEach(tg => inset(x, src, sw, sh, tg, toPx(tg, W, H), W, H, taken, { size: S * 0.24, mono: true, col, lw, m: m * 1.6, label: hexId(), labelSize: u * 1.5 }));
+    }
+    // a few desktop-era pixel icons in the quiet areas
+    const ps = Math.max(1, u * 0.55);
+    const free = (w, h) => { for (let tries = 0; tries < 40; tries++) { const px = f.x0 + u * 3 + rand() * (f.x1 - f.x0 - w - u * 6), py = f.y0 + u * 12 + rand() * (f.y1 - f.y0 - h - u * 24); const r = { x0: px, y0: py, x1: px + w, y1: py + h }; if (!taken.some(t => overlap(r, t) > 0) && salAt(A, px / W, py / H) < 0.6) return r; } return null; };
+    const icons = ['warn', 'folder', 'folder'];
+    icons.forEach(name => { const w = PIX[name][0].length * ps, h = PIX[name].length * ps, r = free(w, h); if (r) taken.push(pixelIcon(x, name, r.x0, r.y0, ps)); });
+    if (parts || main) { const hb = toPx(parts ? parts.head : main, W, H); pixelIcon(x, 'cursor', (hb.x0 + hb.x1) / 2 + u * 2, hb.y1 - u * 1, ps); }
+    x.fillStyle = white; x.font = `600 ${u * 1.5}px ${MONO}`; x.textBaseline = 'alphabetic';
+    const date = `${now.getDate()} ${now.toLocaleString('en', { month: 'long' }).toUpperCase()}`;
+    ['DATA UPDATE', upper(custom[custom.length > 3 ? custom.length - 1 : -1] || 'Mottle vision'), date].forEach((t, i) => x.fillText(t, f.x0 + u * 3, f.y1 - u * 3 - (2 - i) * u * 1.9));
+    x.textAlign = 'right'; x.fillText('DETECTED ON DEVICE', f.x1 - u * 3, f.y1 - u * 3 - u * 1.9); x.fillText(`${objs.length} OBJECT${objs.length === 1 ? '' : 'S'}`, f.x1 - u * 3, f.y1 - u * 3); x.textAlign = 'left';
+  }
+
+  if (look === 'focus') {
+    const col = pick(0, () => '#ffffff'), lw = Math.max(1, u * 0.22);
+    const windows = [];
+    if (parts) windows.push([parts.head, custom[0] || cap1(main.cls)], [parts.feet, null]);
+    else windows.push([main, custom[0] || cap1(main.cls)]);
+    objs.slice(1).filter(ob => ob.cls !== 'person' || (ob.x1 - ob.x0) * (ob.y1 - ob.y0) < 0.06).slice(0, 2).forEach(ob => windows.push([ob, null]));
+    windows.forEach(([b, label], i) => {
+      const r = toPx(b, W, H), pad = u * 0.8; r.x0 -= pad; r.y0 -= pad; r.x1 += pad; r.y1 += pad;
+      const nb = { x0: r.x0 / W, y0: r.y0 / H, x1: r.x1 / W, y1: r.y1 / H };
+      x.drawImage(src, nb.x0 * sw, nb.y0 * sh, (nb.x1 - nb.x0) * sw, (nb.y1 - nb.y0) * sh, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+      x.strokeStyle = col; x.lineWidth = lw; x.strokeRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+      taken.push(r);
+      if (label) { x.fillStyle = col; x.font = `500 ${u * 2.2}px ${SANS}`; x.textBaseline = 'middle'; const lx = r.x1 + u * 2.5; x.fillText(label, lx + x.measureText(label).width > W - m ? r.x0 - u * 2.5 - x.measureText(label).width : lx, (r.y0 + r.y1) / 2); }
+    });
+    if (o.closeups && windows[0]) inset(x, src, sw, sh, windows[0][0], toPx(windows[0][0], W, H), W, H, taken, { size: S * 0.22, mono: false, col, lw, m, label: null });
+    // a short caption block, bottom left
+    const cs = u * 1.75, maxW = W * 0.42;
+    const counts = {}; objs.forEach(ob => counts[ob.cls] = (counts[ob.cls] || 0) + 1);
+    const summary = 'Detected ' + Object.entries(counts).map(([k, v]) => `${v} ${v > 1 ? (k === 'person' ? 'people' : k + 's') : k}`).join(', ') + '. Found on this device, nothing uploaded.';
+    const head = now.toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const body = custom.length > 1 ? custom.slice(1).join(' · ') : summary;
+    x.font = `500 ${cs}px ${SANS}`; const lines = [head]; let line = '';
+    for (const word of body.split(' ')) { const t = line ? line + ' ' + word : word; if (x.measureText(t).width > maxW && line) { lines.push(line); line = word; } else line = t; }
+    if (line) lines.push(line);
+    x.fillStyle = col; x.textBaseline = 'alphabetic';
+    const y0 = H - m * 2 - (lines.length - 1) * cs * 1.3;
+    lines.forEach((t, i) => { x.font = `${i ? 400 : 600} ${cs}px ${SANS}`; x.fillText(t, m * 1.6, y0 + i * cs * 1.3); });
+  }
   return c;
 }
 
 const GEN = { hyperbloom, micro: micrographics, blotch, vision };
-// photo: a canvas of the photo (any size ≤ ~1024); W, H: output size, same aspect as the photo
-export async function renderStyle(key, { photo, W, H, seed = 1, name, srcW, srcH, thumb = false, analysis }) {
+// photo: a canvas of the photo (≤ ~1024). src: the full-resolution source (Computer Vision draws from it).
+// W, H: output size, same aspect as the photo.
+export async function renderStyle(key, { photo, src, srcW, srcH, W, H, seed = 1, opts, name, thumb = false, analysis, detections }) {
   const A = analysis || analysePhoto(photo);
-  return GEN[key]({ photo, W: Math.round(W), H: Math.round(H), rand: rng(seed), A, name, srcW, srcH, thumb });
+  const o = { ...styleDefaults(key), ...(opts || {}) };
+  return GEN[key]({ photo, src: src || photo, srcW, srcH, W: Math.round(W), H: Math.round(H), rand: rng(seed), A, name, thumb, o, detections });
 }

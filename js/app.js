@@ -4,7 +4,8 @@ import { PRESETS, LIBRARY, loadLibrary, getPreset, getThumb, getPaperStock } fro
 import { stats, suggest } from './analyze.js';
 import { initWelcome } from './welcome.js';
 import { initShare } from './share.js';
-import { STYLES, renderStyle, analysePhoto } from './styles.js';
+import { STYLES, styleDefaults, renderStyle, analysePhoto } from './styles.js';
+import { detectObjects, detectorReady } from './detect.js';
 import { photoProfile, textureProfile, scoreTexture, recommend, describePhoto, notePicked } from './recommend.js';
 
 const $ = s => document.querySelector(s);
@@ -66,7 +67,8 @@ TR.onRestore = () => { drawModeThumbs?.(); };
 const params = (over = {}) => ({
   mode: modeByKey(S.mode).id, opacity: S.opacity, scale: (S.tex?.defScale || 1) * S.scaleMul, rotation: S.rotation,
   contrast: S.contrast, brightness: S.brightness, invert: S.invert, flip: S.flip, fill: S.fill,
-  offsetX: S.offsetX, offsetY: S.offsetY, neutral: S.neutral && !S.tex?.keepColor, compare: S.compare, distress: distressParams(), view: S.view, ...over,
+  offsetX: S.offsetX, offsetY: S.offsetY, neutral: S.neutral, compare: S.compare, distress: distressParams(), view: S.view,
+  style: S.style?.canvas ? { mode: modeByKey(S.style.mode).id, opacity: S.style.opacity } : null, ...over,
 });
 
 // ---------------- helpers ----------------
@@ -161,6 +163,8 @@ function renderLoupe() {
     LR.onRestore = requestRender;
   }
   if (LR.baseFor !== S.base.prev) { LR.setBase(S.base.prev, S.base.w, S.base.h); LR.baseFor = S.base.prev; }
+  const sc = S.style?.canvas || null;
+  if (LR.styleFor !== sc) { if (sc) LR.setStyle(sc); else LR.clearStyle(); LR.styleFor = sc; }
   if (LR.texFor !== S.tex) { if (S.tex) LR.setTexture(loupeTexture(), S.tex.w, S.tex.h, S.tex.levels); else LR.clearTexture(); LR.texFor = S.tex; }
   const dpr = Math.min(window.devicePixelRatio || 1, 2), L = Math.round(loupe.clientWidth * dpr);
   const { k } = exportScale();
@@ -236,7 +240,8 @@ function setPhoto(src, w, h, name) {
   app.dataset.state = S.tex ? 'ready' : 'photo';
   if (!S.tex) { switchTab('texture'); toast('Now pick a texture'); }
   requestRender();
-  if (S.tex?.style) selectStyle(S.tex.style, { rebuild: true }); else refreshAnalysis(true);
+  refreshAnalysis(true);
+  if (S.style) { S.style.canvas = null; R.clearStyle(); rebuildStyle(0); }
   setTimeout(() => drawStyleThumbs(src, w, h), 700);
   setTimeout(suggestTextures, 250);
   setTimeout(drawLookThumbs, 400);
@@ -287,7 +292,6 @@ async function rankTextures(token) {
     const [W, H] = previewSize(base, 96);
     const cands = [];
     for (const p of PRESETS) {
-      if (p.photo) continue;                              // styles are built per photo, not ranked
       await new Promise(r => setTimeout(r, 0));          // stay responsive
       if (token !== texSugToken) return;
       let t; try { t = await getThumb(p.key); } catch { continue; }
@@ -392,13 +396,12 @@ function setTexture(src, w, h, meta) {
   TR.setTexture(downscale(src, w, h, 512), w, h, [levels[0], levels[1], levels[2]]);
   S.tex = { src, w, h, up, levels, stats: st, ...meta };
   S.fill = meta.fill; S.scaleMul = 1; S.offsetX = S.offsetY = 0; S.rotation = 0;
-  if (meta.style && !meta.keepBlend) { S.mode = meta.style.mode; S.opacity = meta.style.opacity; S.invert = S.flip = false; S.contrast = S.brightness = 0; }
   syncControls();
   if (S.base) app.dataset.state = 'ready';
   markActiveTexture();
   $('#seamBadge').hidden = !meta.seamless;
   requestRender();
-  if (meta.style) { autoApplyNext = false; refreshAnalysis(); } else refreshAnalysis(true);
+  refreshAnalysis(true);
 }
 function clearTexture() {
   ++selectToken; S.suggestion = null; autoApplyNext = false;
@@ -411,7 +414,6 @@ function clearTexture() {
 }
 let selectToken = 0;
 async function selectPreset(p) {
-  if (p.photo) return selectStyle(p);
   const tok = ++selectToken;
   notePicked(p.key);
   document.querySelector(`.tex[data-key="${p.key}"]`)?.classList.add('loading');
@@ -424,28 +426,142 @@ async function selectPreset(p) {
   setTexture(src, w, h, { key: p.key, name: p.label, defScale: p.scale, fill: p.fill, seamless: p.fill === 'pattern' });
 }
 
-// ---------------- styles: graphic layers built from the photo ----------------
-async function selectStyle(p, { rebuild = false } = {}) {
+// ---------------- styles: graphic layers built from the photo (own tab, own layer) ----------------
+// A style sits between the photo and the texture: { key, seed, opacity, mode, canvas }.
+const styleOpts = Object.fromEntries(STYLES.map(s => [s.key, styleDefaults(s.key)]));
+const styleDef = key => STYLES.find(s => s.key === key);
+const OFF_SVG = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="m6 18 12-12"/></svg>';
+const SHUFFLE_SVG = '<svg viewBox="0 0 24 24"><path d="M4 7h3.5c2 0 3 1 4.2 2.8l1.6 2.4C14.5 14 15.5 17 18 17h2M4 17h3.5c1.3 0 2.2-.5 3-1.4M14 7.6c.8-.4 1.8-.6 4-.6h2M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5"/></svg>';
+
+function buildStylesUI() {
+  const cards = $('#styleCards'), rail = $('#styleRailList');
+  [{ key: 'off', label: 'None' }, ...STYLES].forEach(s => {
+    const b = document.createElement('button');
+    b.className = 'look style-card'; b.dataset.key = s.key;
+    b.innerHTML = `<div class="look-thumb">${s.key === 'off' ? `<span class="style-off">${OFF_SVG}</span>` : '<canvas width="1" height="1"></canvas>'}</div><span></span>`;
+    b.querySelector('span:last-child').textContent = s.label;
+    b.onclick = () => pickStyle(s.key);
+    cards.appendChild(b);
+    const r = document.createElement('button');
+    r.className = 'rail-item' + (s.key === 'off' ? ' rail-none' : ''); r.dataset.key = s.key;
+    r.innerHTML = `<span class="rt-thumb">${s.key === 'off' ? OFF_SVG : ''}</span><span class="rt-label"></span>`;
+    r.querySelector('.rt-label').textContent = s.key === 'vision' ? 'Vision' : s.label;
+    r.onclick = () => pickStyle(s.key);
+    rail.appendChild(r);
+  });
+  rail.insertAdjacentHTML('beforeend', `<button class="rail-item rail-add" id="styleRailShuffle" aria-label="Shuffle the style"><span class="rt-thumb">${SHUFFLE_SVG}</span><span class="rt-label">Shuffle</span></button>`);
+  $('#styleRailShuffle').onclick = shuffleStyle;
+  $('#styleShuffle').onclick = shuffleStyle;
+  $('#styleSettings').onclick = () => {
+    if (!S.style) { toast('Pick a style first'); return; }
+    app.classList.add('rail-settings'); $('#sheetTitle').textContent = 'Style Settings'; setSheet(true);
+    $('#returnRail').focus({ preventScroll: true });
+  };
+  renderStyleControls(); markStyles();
+}
+function markStyles() {
+  const k = S.style?.key || 'off';
+  $$('.style-card, #styleRailList [data-key]').forEach(b => { const on = b.dataset.key === k; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  $('#styleShuffle').disabled = !S.style;
+  $('#styleRailShuffle').hidden = !S.style;
+  if (app.dataset.tab === 'styles') $('#sheetSelection').textContent = S.style ? styleDef(S.style.key).label : '';
+}
+function pickStyle(key) {
+  if (key === 'off') {
+    if (!S.style) return;
+    S.style = null; ++styleTok; R.clearStyle(); LR?.clearStyle(); if (LR) LR.styleFor = null;
+    markStyles(); renderStyleControls(); requestRender(); return;
+  }
   if (!S.base) { toast('Add a photo first. Styles are built from it.'); return; }
-  const tok = ++selectToken;
-  const same = S.tex?.key === p.key;
-  const seed = same ? S.tex.seed + (rebuild ? 0 : 1) : (Math.random() * 1e9) | 0;
-  if (!rebuild) notePicked(p.key);
-  const tiles = $$(`.tex[data-key="${p.key}"], #railList [data-key="${p.key}"]`);
+  if (S.style?.key === key) { shuffleStyle(); return; }
+  const def = styleDef(key);
+  S.style = { key, seed: (Math.random() * 1e9) | 0, opacity: def.opacity, mode: def.mode, canvas: null };
+  markStyles(); renderStyleControls(); rebuildStyle(0);
+  toast(`${def.label} · tap again to shuffle`);
+}
+function shuffleStyle() { if (!S.style) return; S.style.seed++; rebuildStyle(0); }
+
+// controls: intensity, then the style's own few settings
+function renderStyleControls() {
+  const host = $('#styleControls'); host.replaceChildren();
+  if (!S.style) { host.innerHTML = '<p class="caption">Pick a style. Each one is built from your photo, on this device, and sits under your texture.</p>'; return; }
+  const def = styleDef(S.style.key), o = styleOpts[def.key];
+  const el = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
+  host.appendChild(el(`<p class="caption style-blurb"></p>`)).textContent = def.blurb;
+  const range = (id, label, value, oninput) => {
+    const c = el(`<div class="control"><div class="control-head"><label for="st_${id}"></label><output id="st_${id}Val"></output></div><input type="range" id="st_${id}" min="0" max="100"></div>`);
+    c.querySelector('label').textContent = label;
+    const input = c.querySelector('input'), out = c.querySelector('output');
+    input.value = value; out.textContent = value + '%'; setRangeFill(input);
+    input.addEventListener('input', () => { out.textContent = input.value + '%'; setRangeFill(input); oninput(+input.value); });
+    host.appendChild(c);
+  };
+  range('opacity', 'Intensity', Math.round(S.style.opacity * 100), v => { S.style.opacity = v / 100; requestRender(); });
+  for (const ctl of def.controls) {
+    if (ctl.type === 'range') range(ctl.id, ctl.label, o[ctl.id], v => { o[ctl.id] = v; rebuildStyle(220); });
+    if (ctl.type === 'chips') {
+      const c = el(`<div class="control"><div class="control-head"><label></label></div><div class="chips" role="radiogroup"></div></div>`);
+      c.querySelector('label').textContent = ctl.label;
+      const row = c.querySelector('.chips');
+      ctl.options.forEach(([v, text]) => {
+        const b = el(`<button type="button" role="radio"></button>`); b.textContent = text; b.dataset.v = v;
+        const on = o[ctl.id] === v; b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on));
+        b.onclick = () => { if (o[ctl.id] === v) return; o[ctl.id] = v; if (ctl.sets?.[v]) Object.assign(o, ctl.sets[v]); renderStyleControls(); rebuildStyle(0); };
+        row.appendChild(b);
+      });
+      host.appendChild(c);
+    }
+    if (ctl.type === 'toggle') {
+      const c = el(`<label class="row-toggle flat"><div><div class="row-title"></div></div><input type="checkbox" class="switch"></label>`);
+      c.querySelector('.row-title').textContent = ctl.label;
+      const input = c.querySelector('input'); input.checked = !!o[ctl.id];
+      input.onchange = () => { o[ctl.id] = input.checked; rebuildStyle(0); };
+      host.appendChild(c);
+    }
+    if (ctl.type === 'text') {
+      const c = el(`<div class="control"><div class="control-head"><label for="st_${ctl.id}"></label></div><input type="text" class="text-field" id="st_${ctl.id}" maxlength="160" autocomplete="off" spellcheck="false"></div>`);
+      c.querySelector('label').textContent = ctl.label;
+      const input = c.querySelector('input'); input.value = o[ctl.id]; input.placeholder = ctl.placeholder || '';
+      input.addEventListener('input', () => { o[ctl.id] = input.value; rebuildStyle(450); });
+      host.appendChild(c);
+    }
+  }
+  const reset = el(`<button class="btn ghost wide" type="button">Reset ${def.label}</button>`);
+  reset.onclick = () => { styleOpts[def.key] = styleDefaults(def.key); S.style.opacity = def.opacity; renderStyleControls(); rebuildStyle(0); requestRender(); };
+  host.appendChild(reset);
+}
+
+let styleTimer = 0, styleTok = 0, detectorToast = false;
+function rebuildStyle(delay = 150) { clearTimeout(styleTimer); styleTimer = setTimeout(buildStyle, delay); }
+async function visionDetections(base) {
+  if (base.detections) return base.detections;
+  if (!detectorReady() && !detectorToast) { detectorToast = true; toast('Loading the on-device detector · one time, about 5 MB'); }
+  try { base.detections = await detectObjects(base.p1024); }
+  catch (e) { console.warn(e); base.detections = []; toast('Detector unavailable · using a quick contrast check'); }
+  return base.detections;
+}
+// render a style for a photo at a given longest side; null if the photo changed meanwhile
+async function makeStyle(st, base, maxSide) {
+  base.p1024 ||= downscale(base.src, base.w, base.h, 1024);
+  base.analysis ||= analysePhoto(base.p1024);
+  const detections = st.key === 'vision' ? await visionDetections(base) : null;
+  if (base !== S.base) return null;
+  const L = Math.min(Math.max(base.w, base.h), maxSide), k = L / Math.max(base.w, base.h);
+  return renderStyle(st.key, { photo: base.p1024, src: base.src, srcW: base.w, srcH: base.h, W: base.w * k, H: base.h * k,
+    seed: st.seed, opts: styleOpts[st.key], analysis: base.analysis, detections, name: base.name });
+}
+async function buildStyle() {
+  const st = S.style, base = S.base; if (!st || !base) return;
+  const tok = ++styleTok;
+  const tiles = $$(`.style-card[data-key="${st.key}"], #styleRailList [data-key="${st.key}"]`);
   tiles.forEach(t => t.classList.add('loading'));
   await new Promise(r => setTimeout(r, 30));            // let the loading state paint
-  let c;
   try {
-    const base = S.base, L = Math.min(Math.max(base.w, base.h), isMobile ? 2560 : 3600), k = L / Math.max(base.w, base.h);
-    const photo = downscale(base.src, base.w, base.h, 1024);
-    base.analysis ||= analysePhoto(photo);
-    c = await renderStyle(p.key, { photo, W: base.w * k, H: base.h * k, seed, name: base.name, srcW: base.w, srcH: base.h, analysis: base.analysis });
-    if (base !== S.base) return;
-  } catch (e) { console.warn(e); if (tok === selectToken) toast('Couldn’t build this style. Try again.'); return; }
+    const c = await makeStyle(st, base, isMobile ? 2560 : 3600);
+    if (!c || tok !== styleTok || S.style !== st || S.base !== base) return;
+    st.canvas = c; R.setStyle(c); requestRender();
+  } catch (e) { console.warn(e); if (tok === styleTok) toast('Couldn’t build this style. Try again.'); }
   finally { tiles.forEach(t => t.classList.remove('loading')); }
-  if (tok !== selectToken) return;
-  setTexture(c, c.width, c.height, { key: p.key, name: p.label, defScale: 1, fill: 'cover', seamless: false, keepColor: true, style: p, seed, keepBlend: same });
-  if (!rebuild) toast(same ? `${p.label} · new variation` : `${p.label} · tap again for a variation`);
 }
 function centreSquare(src, w, h, size) {
   const s = Math.min(w, h), c = document.createElement('canvas'); c.width = c.height = size;
@@ -461,10 +577,11 @@ async function drawStyleThumbs(src, w, h) {
     await new Promise(r => (window.requestIdleCallback || setTimeout)(() => r()));
     if (tok !== styleThumbTok) return;
     const ov = await renderStyle(p.key, { photo: sq, W: 256, H: 256, seed: 11, thumb: true, analysis: A });
-    const c = document.createElement('canvas'); c.width = c.height = 256;
-    const x = c.getContext('2d'); x.drawImage(sq, 0, 0); x.globalAlpha = p.opacity; x.globalCompositeOperation = comp[p.mode] || 'source-over'; x.drawImage(ov, 0, 0);
-    $(`#texGrid [data-key="${p.key}"] .tex-thumb`)?.replaceChildren(c);
-    const rt = $(`#railList [data-key="${p.key}"] .rt-thumb`); if (rt) rt.innerHTML = railThumb(p.key);
+    const c = $(`.style-card[data-key="${p.key}"] canvas`); if (!c) continue;
+    c.width = c.height = 256;
+    const x = c.getContext('2d'); x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.drawImage(sq, 0, 0);
+    x.globalAlpha = p.opacity; x.globalCompositeOperation = comp[p.mode] || 'source-over'; x.drawImage(ov, 0, 0);
+    const rt = $(`#styleRailList [data-key="${p.key}"] .rt-thumb`); if (rt) rt.innerHTML = `<img src="${c.toDataURL('image/jpeg', 0.8)}" alt="" draggable="false">`;
   }
 }
 
@@ -491,7 +608,7 @@ function runAnalysis() {
     TR.render(params({ mode: m.id, opacity: 1, compare: false, distress: null, view: null }), W, H);
     results[m.key] = compareCached(basePx, TR.readPixels(W, H));
   }
-  const sug = suggest({ base: S.base.stats, tex: S.tex.stats, results, neutral: S.neutral && !S.tex.keepColor });
+  const sug = suggest({ base: S.base.stats, tex: S.tex.stats, results, neutral: S.neutral });
   S.suggestion = sug;
   if (autoApplyNext) {
     autoApplyNext = false;
@@ -610,7 +727,7 @@ function buildPresetGrid() {
   const groups = [...new Set(PRESETS.map(p => p.group))];
   let n = 0;
   groups.forEach(g => {
-    host.insertAdjacentHTML('beforeend', `<span class="group-title">${g}${g === 'Styles' ? ' <em class="new-chip">New</em><span class="group-sub">Built from your photo. Tap again for a new variation.</span>' : ''}</span>`);
+    host.insertAdjacentHTML('beforeend', `<span class="group-title">${g}</span>`);
     const grid = document.createElement('div'); grid.className = 'tex-grid';
     PRESETS.filter(p => p.group === g).forEach(p => {
       const b = document.createElement('button');
@@ -819,7 +936,8 @@ function syncHud() {
 
   const selection = looking ? (LOOKS.find(l => l.key === S.look)?.label || 'Custom') : modeByKey(S.mode).label;
   $('#hudModeName').textContent = selection;
-  $('#sheetSelection').textContent = app.dataset.tab === 'adjust' ? (S.tex?.name || '') : selection;
+  $('#sheetSelection').textContent = app.dataset.tab === 'adjust' ? (S.tex?.name || '')
+    : app.dataset.tab === 'styles' ? (S.style ? styleDef(S.style.key).label : '') : selection;
 }
 
 function hudReadoutValue() {
@@ -838,8 +956,7 @@ function syncControls() {
   syncHud();
   $('#tInvert').classList.toggle('on', S.invert);
   $('#tFlip').classList.toggle('on', S.flip);
-  $('#neutral').checked = S.neutral && !S.tex?.keepColor;
-  $('#neutral').disabled = !!S.tex?.keepColor;
+  $('#neutral').checked = S.neutral;
   $$('.mode, #blendRailList > button').forEach(m => {
     const selected = m.dataset.key === S.mode;
     m.classList.toggle('on', selected);
@@ -862,10 +979,10 @@ function layoutSeg(seg) {
   th.style.transform = `translateX(${on.offsetLeft - 2}px)`;
 }
 
-const TAB_TITLES = { texture: 'Texture', blend: 'Blend', distress: 'Looks', adjust: 'Texture Settings' };
+const TAB_TITLES = { texture: 'Texture', blend: 'Blend', distress: 'Looks', styles: 'Styles', adjust: 'Texture Settings' };
 // Phone browsing uses a right-hand rail. Detailed settings use the bottom sheet.
 const phone = () => matchMedia('(max-width: 820px)').matches;
-const railMode = () => phone() && (app.dataset.tab === 'texture' || (['blend', 'distress'].includes(app.dataset.tab) && !app.classList.contains('rail-settings')));
+const railMode = () => phone() && (app.dataset.tab === 'texture' || (['blend', 'distress', 'styles'].includes(app.dataset.tab) && !app.classList.contains('rail-settings')));
 const selectedTool = () => app.dataset.tab === 'adjust' ? 'texture' : app.dataset.tab;
 const toolsOpen = () => !app.classList.contains('full');
 function setSheet(open) {
@@ -897,6 +1014,7 @@ function switchTab(name) {
   if (name === 'distress') drawLookThumbs();
   $$('.pane').forEach(p => p.classList.toggle('on', p.dataset.pane === name));
   if (name === 'blend') drawModeThumbs();
+  if (name === 'styles') markStyles();
 }
 
 let toastTimer;
@@ -931,6 +1049,7 @@ function bind() {
   bindSheetDrag();
   bindLoupe();
   bindDistress();
+  buildStylesUI();
   $$('#fillSeg button').forEach(b => b.onclick = () => { S.fill = b.dataset.v; syncControls(); requestRender(); refreshAnalysis(); });
   $$('#fmtSeg button').forEach(b => b.onclick = () => { S.format = b.dataset.v; segSelect($('#fmtSeg'), S.format); $('#qualityCtl').style.display = S.format === 'png' ? 'none' : ''; });
 
@@ -1028,7 +1147,7 @@ function bind() {
   $('#returnRail').onclick = () => {
     const tab = selectedTool();
     switchTab(tab);
-    const settingsButton = { texture: '#textureSettings', blend: '#blendSettings', distress: '#printSettings' }[tab];
+    const settingsButton = { texture: '#textureSettings', blend: '#blendSettings', distress: '#printSettings', styles: '#styleSettings' }[tab];
     $(settingsButton).focus({ preventScroll: true });
   };
   $('#hudMode').onclick = () => { switchTab('blend'); if (phone()) return; document.querySelector(`.mode[data-key="${S.mode}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
@@ -1325,6 +1444,10 @@ async function exportImage() {
   ER.setBase(k < 1 ? downscale(S.base.src, S.base.w, S.base.h, max) : S.base.src, S.base.w, S.base.h);
   if (stockImg) ER.setPaperStock(stockImg, stockMean);
   if (wearImg) ER.setWearSource(wearImg);
+  if (S.style?.canvas) {           // rebuilt at the export size, so lines and the backdrop stay crisp
+    const sc = await makeStyle(S.style, S.base, Math.max(w, h)).catch(() => null);
+    ER.setStyle(sc || S.style.canvas);
+  }
   if (S.tex) {
     const tmax = Math.min(8192, ER.maxSize);
     ER.setTexture(Math.max(S.tex.w, S.tex.h) > tmax ? downscale(S.tex.src, S.tex.w, S.tex.h, tmax) : S.tex.src, S.tex.w, S.tex.h, S.tex.levels);

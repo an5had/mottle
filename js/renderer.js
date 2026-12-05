@@ -27,6 +27,10 @@ uniform vec2 uTexSize;     // tex px
 uniform float uSeed;
 uniform vec4 uView;        // visible window in base uv: x0,y0,x1,y1
 // print simulation
+// style layer: a graphic layer the size of the photo, blended under the texture
+uniform sampler2D uStyle;
+uniform float uStyleOn, uStyleOp;
+uniform int uStyleMode;
 uniform float uDistress, uAmount;
 uniform float uHtOn, uHtSize, uHtAngle, uHtStyle, uHtGain, uHtRough; // style 0 dots, 1 lines, 2 cmyk
 uniform float uPaperAmt, uMottle, uWear, uWearScale, uGrit, uEdge, uMisreg, uPxScale, uPaperMean;
@@ -93,6 +97,7 @@ float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)+uSeed); p += dot(p, p+45.32
 
 vec3 composite(vec2 uv){
   vec4 base = texture2D(uBase, uv);
+  if(uStyleOn > 0.5){ vec4 st = texture2D(uStyle, uv); base.rgb = mix(base.rgb, clamp(blend(base.rgb, st.rgb, uStyleMode), 0.0, 1.0), uStyleOp * st.a); }
   // texture coordinates in base pixel space, centred
   vec2 p = (uv - 0.5 - uOffset) * uBaseSize;
   float c = cos(uRot), s = sin(uRot);
@@ -276,7 +281,7 @@ export class BlendRenderer {
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     this.u = {};
-    ['uBase','uTex','uHwWrap','uMode','uOpacity','uScale','uRot','uOffset','uFlip','uInvert','uNeutral','uLevels','uFill','uContrast','uBright','uBaseSize','uTexSize','uSeed','uView','uDistress','uAmount','uHtOn','uHtSize','uHtAngle','uHtStyle','uHtGain','uHtRough','uPaperAmt','uMottle','uWear','uWearScale','uGrit','uEdge','uMisreg','uPxScale','uPaperMean','uPaper','uInk','uPaperTex','uWearTex']
+    ['uBase','uTex','uHwWrap','uMode','uOpacity','uScale','uRot','uOffset','uFlip','uInvert','uNeutral','uLevels','uFill','uContrast','uBright','uBaseSize','uTexSize','uSeed','uView','uDistress','uAmount','uHtOn','uHtSize','uHtAngle','uHtStyle','uHtGain','uHtRough','uPaperAmt','uMottle','uWear','uWearScale','uGrit','uEdge','uMisreg','uPxScale','uPaperMean','uPaper','uInk','uPaperTex','uWearTex','uStyle','uStyleOn','uStyleOp','uStyleMode']
       .forEach(n => this.u[n] = gl.getUniformLocation(prog, n));
     this.baseTex = this._tex();
     this.texTex = this._tex();
@@ -284,6 +289,7 @@ export class BlendRenderer {
     gl.uniform1i(this.u.uTex, 1);
     this.paperTex = this._tex(); this.wearTex = this._tex();
     gl.uniform1i(this.u.uPaperTex, 2); gl.uniform1i(this.u.uWearTex, 3);
+    this.styleTex = this._tex(); gl.uniform1i(this.u.uStyle, 4);
   }
   _reupload() {
     const s = this.src;
@@ -291,6 +297,7 @@ export class BlendRenderer {
     if (s.tex) this.setTexture(...s.tex);
     if (s.paper) this.setPaperStock(...s.paper);
     if (s.wear) this.setWearSource(...s.wear);
+    if (s.style) this.setStyle(...s.style);
   }
   get lost() { return this.gl.isContextLost(); }
   _program(vs, fs) {
@@ -339,6 +346,12 @@ export class BlendRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
   }
+  setStyle(src) { this.src.style = [src]; this._upload(this.styleTex, src); this.hasStyle = true; }
+  clearStyle() {
+    delete this.src.style; this.hasStyle = false;
+    const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.styleTex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,0]));
+  }
   clearTexture() {
     delete this.src.tex;
     const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.texTex);
@@ -355,7 +368,11 @@ export class BlendRenderer {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.texTex);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.paperTex);
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.wearTex);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.styleTex);
     const u = this.u;
+    const st = this.hasStyle && p.style && !p.compare;
+    gl.uniform1f(u.uStyleOn, st ? 1 : 0);
+    if (st) { gl.uniform1i(u.uStyleMode, p.style.mode); gl.uniform1f(u.uStyleOp, p.style.opacity); }
     const v = p.view || [0, 0, 1, 1];
     gl.uniform4f(u.uView, v[0], v[1], v[2], v[3]);
     gl.uniform1i(u.uMode, p.compare ? 0 : p.mode);
