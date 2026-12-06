@@ -1674,7 +1674,7 @@ function bindSheetDrag() {
 function exportScale(limit = 8192) {
   const max = Math.min(R.maxSize, limit);
   let k = Math.min(1, max / Math.max(S.base.w, S.base.h));
-  const areaCap = isMobile ? 16.7e6 : 80e6;   // iOS Safari canvas limit is ~16.7 MP
+  const areaCap = isIOS ? 12e6 : isMobile ? 16.7e6 : 80e6;   // iOS kills the page well before its canvas limit   // iOS Safari canvas limit is ~16.7 MP
   const area = S.base.w * S.base.h * k * k;
   if (area > areaCap) k *= Math.sqrt(areaCap / area);
   return { k, max: Math.max(S.base.w, S.base.h) * k };
@@ -1698,7 +1698,7 @@ async function renderEditedPhotoNow(readCanvas, limit) {
     if (layersToRender.length) {
       const layers = [];
       for (const l of layersToRender) {
-        const big = l.canvas && Math.max(l.canvas.width, l.canvas.height) >= Math.max(w, h) - 2;
+        const big = l.canvas && (isMobile || Math.max(l.canvas.width, l.canvas.height) >= Math.max(w, h) - 2);   // phones reuse the preview layers: rebuilding them at full size runs out of memory
         const layer = big ? null : await makeStyle(l, base, Math.max(w, h)).catch(() => null);
         if (layer) temp.push(layer);
         if (layer || l.canvas) layers.push({ ...l, canvas: layer || l.canvas });

@@ -17,6 +17,7 @@ export function loadDetector() {
     for (const f of ['tf-core.min.js', 'tf-backend-cpu.min.js', 'tf-backend-webgl.min.js', 'tf-converter.min.js', 'coco-ssd.min.js']) await script('vendor/' + f);
     const tf = window.tf;
     await tf.setBackend('webgl');
+    tf.env().set('WEBGL_DELETE_TEXTURE_THRESHOLD', 0);           // free GPU memory right away: iOS kills the page otherwise
     await tf.ready();
     model = await window.cocoSsd.load({ base: 'lite_mobilenet_v2', modelUrl: 'vendor/coco-ssd/model.json' });
     return model;
