@@ -32,6 +32,14 @@ export const STYLES = [
       { id: 'ink', label: 'Ink', type: 'chips', def: 'photo', options: [['photo', 'Photo'], ['black', 'Black'], ['blue', 'Blue'], ['red', 'Red'], ['green', 'Green']] },
       { id: 'letters', label: 'Letterforms', type: 'toggle', def: true },
     ] },
+  { key: 'retro', label: 'Retro', mode: 'normal', opacity: 1,
+    blurb: 'Pop-culture camera looks: VHS tape, Y2K digicam, disposable flash, glitch, 3D glasses, pixel dither and film strip.',
+    controls: [
+      { id: 'type', label: 'Type', type: 'chips', def: 'vhs', options: [['vhs', 'VHS'], ['digicam', 'Digicam'], ['disposable', 'Disposable'], ['glitch', 'Glitch'], ['anaglyph', '3D'], ['dither', 'Dither'], ['film', 'Film strip']] },
+      { id: 'amount', label: 'Amount', type: 'range', def: 50 },
+      { id: 'stamp', label: 'Date stamp', type: 'toggle', def: true },
+      { id: 'palette', label: 'Dither colours', type: 'chips', def: 'mono', options: [['mono', 'Mono'], ['pocket', 'Pocket'], ['amber', 'Amber'], ['cga', 'Neon']] },
+    ] },
   { key: 'vision', label: 'Computer Vision', mode: 'normal', opacity: 1,
     blurb: 'Finds people and objects on this device and frames them like detection software.',
     controls: [
@@ -1059,7 +1067,136 @@ function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections })
   return c;
 }
 
-const GEN = { hyperbloom, micro: micrographics, blotch, vision };
+
+// ---------------- 5. Retro ----------------
+// Pop-culture camera looks redrawn from the photo: VHS tape, Y2K digicam, disposable flash, glitch,
+// red/cyan 3D, ordered-dither pixels and a 35 mm film strip. Each is a full frame, laid under the other styles.
+const DITHER = { mono: [[18, 18, 18], [238, 234, 222]], pocket: [[15, 56, 15], [48, 98, 48], [139, 172, 15], [196, 214, 120]],
+  amber: [[22, 10, 0], [120, 58, 0], [255, 176, 0]], cga: [[10, 10, 20], [255, 60, 170], [60, 230, 255], [250, 250, 250]] };
+function retro({ src, srcW, srcH, W, H, rand, thumb, o }) {
+  const type = o.type || 'vhs', amt = o.amount / 100, sw = srcW || src.width, sh = srcH || src.height;
+  const lim = type === 'dither' ? (thumb ? 140 : 420 + amt * 0) : type === 'digicam' || type === 'vhs' ? (thumb ? 200 : 760) : (thumb ? 256 : 1400);
+  const k = Math.min(1, lim / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
+  const wc = canvas(w, h), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high'; wx.drawImage(src, 0, 0, sw, sh, 0, 0, w, h);
+  const img = wx.getImageData(0, 0, w, h), d = img.data, s = new Uint8ClampedArray(d);
+  const L = p => s[p] * 0.299 + s[p + 1] * 0.587 + s[p + 2] * 0.114;
+  const cl = v => v < 0 ? 0 : v >= w ? w - 1 : v;
+  const cx = w / 2, cy = h / 2, rmax = Math.hypot(cx, cy);
+
+  if (type === 'vhs') {               // chroma bleeds sideways, scanlines, a torn tracking band, muted tape colour
+    const shift = Math.max(1, Math.round(w * (0.003 + amt * 0.008))), bandY = h * (0.72 + rand() * 0.22), bandH = h * (0.015 + amt * 0.035);
+    for (let y = 0; y < h; y++) {
+      const band = Math.abs(y - bandY) < bandH, jit = band ? Math.round((rand() - 0.5) * w * 0.05 * (0.5 + amt)) : rand() < 0.03 * amt ? Math.round((rand() - 0.5) * 4) : 0;
+      for (let x = 0; x < w; x++) {
+        const p = (y * w + x) * 4, row = y * w;
+        let r = s[(row + cl(x + jit + shift)) * 4], g = s[(row + cl(x + jit)) * 4 + 1], b = s[(row + cl(x + jit - shift)) * 4 + 2];
+        const l = r * 0.3 + g * 0.59 + b * 0.11; r = l + (r - l) * 0.75 + 8; g = l + (g - l) * 0.68; b = l + (b - l) * 0.85 + 6;
+        const scan = y % 2 ? 0.86 : 1, sn = band ? 90 * rand() * amt : (rand() - 0.5) * 18 * amt;
+        d[p] = r * scan + sn; d[p + 1] = g * scan + sn; d[p + 2] = b * scan + sn;
+      }
+    }
+  } else if (type === 'digicam' || type === 'disposable') {   // on-camera flash, a hot centre falling off at the edges
+    const disp = type === 'disposable', lx = rand() < 0.5 ? 0 : w, ly = rand() * h;
+    for (let i = 0; i < w * h; i++) {
+      const p = i * 4, x = i % w, y = i / w | 0, rr = Math.hypot(x - cx, y - cy) / rmax;
+      const flash = 1 + amt * (disp ? 0.25 : 0.38) * (1 - rr * rr * 1.5);
+      let r = s[p] * flash, g = s[p + 1] * flash, b = s[p + 2] * flash;
+      if (disp) {                   // warm, faded, lifted blacks, an orange light leak from one side
+        r = 22 + (r * 1.06) * 0.86; g = 16 + g * 0.86; b = 18 + (b * 0.86) * 0.84;
+        const lk = Math.max(0, 1 - Math.hypot(x - lx, y - ly) / (w * 0.6)) ** 2 * amt;
+        r += 210 * lk; g += 80 * lk; b += 10 * lk;
+      } else {                      // a cool, slightly green CCD with crunchy contrast
+        r = (r * 0.95 - 128) * 1.14 + 134; g = (g - 128) * 1.14 + 132; b = (b * 1.06 - 128) * 1.14 + 136;
+      }
+      const n = (rand() - 0.5) * (disp ? 34 : 16) * (0.4 + amt);
+      d[p] = r + n; d[p + 1] = g + n; d[p + 2] = b + n * (disp ? 1 : 1.5);
+    }
+  } else if (type === 'glitch') {     // pixel-sorted bands, then slipped blocks and split channels
+    d.set(s);
+    const bands = 3 + Math.round(amt * 8);
+    for (let b0 = 0; b0 < bands; b0++) {
+      const y0 = rand() * h | 0, bh = Math.max(1, rand() * h * 0.08 * (0.4 + amt) | 0), thr = 80 + rand() * 70;
+      for (let y = y0; y < Math.min(h, y0 + bh); y++) {
+        let x = 0;
+        while (x < w) {
+          while (x < w && L((y * w + x) * 4) < thr) x++;
+          const x0 = x; while (x < w && L((y * w + x) * 4) >= thr) x++;
+          if (x - x0 > 2) {
+            const run = []; for (let q = x0; q < x; q++) { const p = (y * w + q) * 4; run.push([s[p], s[p + 1], s[p + 2]]); }
+            run.sort((a, b) => a[0] + a[1] + a[2] - b[0] - b[1] - b[2]);
+            run.forEach((c0, i) => { const p = (y * w + x0 + i) * 4; d[p] = c0[0]; d[p + 1] = c0[1]; d[p + 2] = c0[2]; });
+          }
+        }
+      }
+    }
+    const t = new Uint8ClampedArray(d);
+    for (let b0 = 0; b0 < 4 + Math.round(amt * 14); b0++) {
+      const by = rand() * h | 0, bh = Math.max(2, rand() * h * 0.05 | 0), dx = Math.round((rand() - 0.5) * w * 0.16 * (0.3 + amt)), ch = rand() * 3 | 0, all = b0 % 3 === 0;
+      for (let y = by; y < Math.min(h, by + bh); y++) for (let x = 0; x < w; x++) {
+        const p = (y * w + x) * 4, q = (y * w + cl(x + dx)) * 4;
+        if (all) { d[p] = t[q]; d[p + 1] = t[q + 1]; d[p + 2] = t[q + 2]; } else d[p + ch] = t[q + ch];
+      }
+    }
+  } else if (type === 'anaglyph') {   // red/cyan 3D: the left eye in red, the right eye in cyan
+    const off = Math.max(1, Math.round(w * (0.005 + amt * 0.014)));
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4, pl = (y * w + cl(x - off)) * 4, pr = (y * w + cl(x + off)) * 4, lr = L(pr);
+      d[p] = L(pl); d[p + 1] = s[pr + 1] * 0.55 + lr * 0.45; d[p + 2] = s[pr + 2] * 0.55 + lr * 0.45;
+    }
+  } else if (type === 'dither') {     // ordered (Bayer) dither into a small palette, kept crisp when scaled up
+    const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], pal = DITHER[o.palette] || DITHER.mono, n = pal.length;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4, l = clamp((L(p) / 255 - 0.5) * (1 + amt) + 0.5), t = (B[(y & 3) * 4 + (x & 3)] + 0.5) / 16 - 0.5;
+      const c0 = pal[Math.round(clamp(l + t / (n - 1)) * (n - 1))]; d[p] = c0[0]; d[p + 1] = c0[1]; d[p + 2] = c0[2];
+    }
+  } else {                            // film: warm print colour and grain, framed as a strip below
+    for (let i = 0; i < w * h; i++) {
+      const p = i * 4, n = (rand() - 0.5) * 26 * (0.3 + amt);
+      d[p] = s[p] * 1.03 + 6 + n; d[p + 1] = s[p + 1] + 3 + n; d[p + 2] = s[p + 2] * 0.92 + 10 + n;
+    }
+  }
+  wx.putImageData(img, 0, 0);
+
+  const out = canvas(W, H), x = out.getContext('2d'), u = Math.min(W, H) / 100;
+  x.imageSmoothingEnabled = type !== 'dither'; x.imageSmoothingQuality = 'high';
+  const now = new Date();
+  if (type === 'film') {
+    const bw = u * 9, side = u * 1.6;
+    x.fillStyle = '#0e0c0a'; x.fillRect(0, 0, W, H);
+    drawCrop(x, wc, w, h, { x0: 0, y0: 0, x1: 1, y1: 1 }, side, bw, W - side * 2, H - bw * 2, false);
+    x.fillStyle = '#d8d0bd';
+    const hw = u * 2.4, hh = u * 3.4, gap = u * 5.6;
+    for (let px = gap / 2; px < W - hw; px += gap) for (const py of [bw * 0.14, H - bw * 0.14 - hh]) { x.beginPath(); x.roundRect(px, py, hw, hh, u * 0.5); x.fill(); }
+    if (o.stamp) {
+      x.fillStyle = '#e8892c'; x.font = `600 ${u * 1.8}px ${MONO}`; x.textBaseline = 'middle';
+      const frame = 1 + (rand() * 34 | 0);
+      for (let px = u * 3, i = 0; px < W - u * 20; px += u * 34, i++) {
+        x.fillText(i % 2 ? `${frame + i}  ▸  ${frame + i}A` : 'ISO 400 · SAFETY FILM', px, bw * 0.78);
+        x.fillText(i % 2 ? 'ISO 400 · SAFETY FILM' : `${frame + i}  ▸  ${frame + i}A`, px, H - bw * 0.78);
+      }
+    }
+    return out;
+  }
+  x.drawImage(wc, 0, 0, W, H);
+  if (!o.stamp) return out;
+  if (type === 'vhs') {               // the camcorder's on-screen display
+    x.font = `700 ${u * 3.4}px ${MONO}`; x.fillStyle = '#ffffff'; x.textBaseline = 'top';
+    x.shadowColor = 'rgba(0,0,0,.8)'; x.shadowOffsetX = x.shadowOffsetY = u * 0.3;
+    const m = u * 5, mon = now.toLocaleString('en', { month: 'short' }).toUpperCase();
+    x.fillText('PLAY ▶', m, m); x.textAlign = 'right'; x.fillText('SP', W - m, m);
+    x.textBaseline = 'bottom'; x.fillText(`${mon} ${String(now.getDate()).padStart(2, '0')} ${now.getFullYear()}`, W - m, H - m - u * 4.4);
+    x.fillText(now.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', second: '2-digit' }), W - m, H - m);
+    x.textAlign = 'left';
+  } else if (type === 'digicam' || type === 'disposable') {   // the orange date imprint
+    const yy = String(now.getFullYear()).slice(2), mm = String(now.getMonth() + 1).padStart(2, '0'), dd = String(now.getDate()).padStart(2, '0');
+    x.font = `700 ${u * 3.6}px ${MONO}`; x.fillStyle = '#ff9a2e'; x.textAlign = 'right'; x.textBaseline = 'bottom';
+    x.shadowColor = '#ff5a00'; x.shadowBlur = u * 1.2;
+    x.fillText(`'${yy}  ${mm}  ${dd}`, W - u * 6, H - u * 5);
+  }
+  return out;
+}
+
+const GEN = { hyperbloom, micro: micrographics, blotch, vision, retro };
 // photo: a canvas of the photo (≤ ~1024). src: the full-resolution source (Computer Vision draws from it).
 // W, H: output size, same aspect as the photo.
 export async function renderStyle(key, { photo, src, srcW, srcH, W, H, seed = 1, opts, name, thumb = false, analysis, detections }) {
