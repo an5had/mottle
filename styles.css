@@ -1482,3 +1482,14 @@ html.standalone .layout-workspace { position: absolute; height: 100lvh; }
   .layout-library .layout-imports { flex-direction: row; }
   .layout-library .layout-action { flex: 1; min-width: 0; }
 }
+
+/* Vision: spinner while the detector loads and looks, and a remove button per object */
+.vision-busy { position: fixed; left: 50%; top: 42%; translate: -50% -50%; z-index: 40; display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 999px;
+  background: rgba(20,20,22,.88); color: #eee; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; backdrop-filter: blur(8px); }
+.vision-busy.on { opacity: 1; }
+.vision-busy i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255,255,255,.2); border-top-color: var(--accent); animation: vb-spin .8s linear infinite; }
+@keyframes vb-spin { to { transform: rotate(360deg); } }
+.vision-label-field { position: relative; }
+.vision-label-field:has(.vision-remove) .text-field { padding-right: 34px; }
+.vision-remove { position: absolute; right: 4px; bottom: 4px; width: 28px; height: 28px; border-radius: 50%; background: transparent; color: #c9897a; font-size: 18px; line-height: 1; }
+.vision-remove:hover { background: #3a2a27; }

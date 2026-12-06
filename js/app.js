@@ -587,19 +587,30 @@ function syncVisionRecheck() {
   for (const button of $$('[data-vision-recheck], [data-action="recheck"]')) button.disabled = busy;
 }
 
+const liveDetections = base => base.detections && base.detections.filter(d => !base.hidden?.has(d.id));
+function removeDetection(id) {
+  const base = S.base; if (!base) return;
+  (base.hidden ||= new Set()).add(id);
+  syncVisionLabelFields(); rebuildStyle('vision', 0);
+}
+function visionBusy(on) {
+  let b = $('#visionBusy');
+  if (!b) { b = document.createElement('div'); b.id = 'visionBusy'; b.className = 'vision-busy'; b.innerHTML = '<i></i><span>Finding objects…</span>'; document.body.appendChild(b); }
+  b.classList.toggle('on', on);
+}
 function syncVisionLabelFields() {
   const photo = S.base;
   const opts = styleOpts.vision;
   const fields = photo?.analysis && photo.detections
-    ? visionLabelFields(photo.p1024, photo.analysis, photo.detections, opts.look)
+    ? visionLabelFields(photo.p1024, photo.analysis, liveDetections(photo), opts.look)
     : [];
-  const signature = JSON.stringify(fields.map(({ id, label, auto }) => [id, label, auto]));
+  const signature = JSON.stringify(fields.map(({ id, label, auto, region }) => [id, label, auto, region?.id]));
   for (const host of $$('.vision-label-fields')) {
     if (host.dataset.fields !== signature) {
       host.dataset.fields = signature;
       const hint = document.createElement('p');
       hint.className = 'caption';
-      hint.textContent = fields.length ? 'Leave a name blank to use Auto.' : 'Checking for labels…';
+      hint.textContent = fields.length ? 'Leave a name blank to use Auto. × removes a wrong one, Recheck brings them back.' : 'Checking for labels…';
       host.replaceChildren(hint);
       for (const field of fields) {
         const row = document.createElement('label');
@@ -619,6 +630,12 @@ function syncVisionLabelFields() {
         });
         input.addEventListener('change', () => rebuildStyle('vision', 0));
         row.append(title, input);
+        if (field.region?.id != null) {
+          const x = document.createElement('button'); x.type = 'button'; x.className = 'vision-remove'; x.textContent = '×';
+          x.setAttribute('aria-label', 'Remove ' + field.auto);
+          x.onclick = e => { e.preventDefault(); removeDetection(field.region.id); };
+          row.append(x);
+        }
         host.append(row);
       }
     }
@@ -632,7 +649,9 @@ async function visionDetections(base, recheck = false) {
   if (base.detectionTask) return base.detectionTask;
   if (base.detections && !recheck) return base.detections;
   if (!detectorReady() && !detectorToast) { detectorToast = true; toast('Loading the on-device detector · one time, about 5 MB'); }
-  base.detectionTask = detectObjects(base.p1024, recheck).then(detections => {
+  visionBusy(true);
+  // paint the spinner before the heavy work
+  base.detectionTask = new Promise(r => setTimeout(r, 60)).then(() => detectObjects(base.p1024, recheck)).then(detections => {
     base.detections = detections;
     base.detectionFailed = false;
     return detections;
@@ -642,7 +661,7 @@ async function visionDetections(base, recheck = false) {
     if (S.base === base) toast(base.detections?.length ? 'Recheck failed. Keeping the previous labels.' : 'Detector unavailable · using a quick contrast check');
     return base.detections ||= [];
   }).finally(() => {
-    base.detectionTask = null;
+    base.detectionTask = null; visionBusy(false);
     if (S.base === base) { syncVisionRecheck(); syncVisionLabelFields(); }
   });
   syncVisionRecheck();
@@ -654,17 +673,19 @@ async function recheckVision() {
   if (!base || !S.styles.vision || base.detectionTask) return;
   base.p1024 ||= downscale(base.src, base.w, base.h, 1024);
   base.analysis ||= analysePhoto(base.p1024);
-  toast('Checking Vision again…');
+  const before = JSON.stringify((base.detections || []).map(d => d.cls));
+  base.hidden = null;
   await visionDetections(base, true);
   if (base !== S.base || !S.styles.vision) return;
   rebuildStyle('vision', 0);
-  if (!base.detectionFailed) toast('Vision rechecked');
+  const n = base.detections.length;
+  if (!base.detectionFailed) toast(JSON.stringify(base.detections.map(d => d.cls)) === before ? `Same ${n} object${n === 1 ? '' : 's'} found` : `Found ${n} object${n === 1 ? '' : 's'}`);
 }
 // render one style for a photo at a given longest side; null if the photo changed meanwhile
 async function makeStyle(st, base, maxSide) {
   base.p1024 ||= downscale(base.src, base.w, base.h, 1024);
   base.analysis ||= analysePhoto(base.p1024);
-  const detections = st.key === 'vision' ? await visionDetections(base) : null;
+  const detections = st.key === 'vision' ? (await visionDetections(base), liveDetections(base)) : null;
   if (base !== S.base) return null;
   const L = Math.min(Math.max(base.w, base.h), maxSide), k = L / Math.max(base.w, base.h);
   return renderStyle(st.key, { photo: base.p1024, src: base.src, srcW: base.w, srcH: base.h, W: scaledDimension(base.w, k), H: scaledDimension(base.h, k),
@@ -1415,6 +1436,7 @@ function bind() {
   async function prepare() {
     const tok = ++prepTok; ready = null;
     doBtn.disabled = true; doBtn.classList.remove('ready'); doBtn.textContent = 'Preparing…';
+    await exportIdle(); if (tok !== prepTok) return;                  // never stack full-size renders
     try {
       const f = await exportImage();
       if (tok !== prepTok) return;
@@ -1652,31 +1674,37 @@ function bindSheetDrag() {
 function exportScale(limit = 8192) {
   const max = Math.min(R.maxSize, limit);
   let k = Math.min(1, max / Math.max(S.base.w, S.base.h));
-  const areaCap = isIOS ? 16.7e6 : isMobile ? 33e6 : 80e6;   // iOS Safari canvas limit is ~16.7 MP
+  const areaCap = isMobile ? 16.7e6 : 80e6;   // iOS Safari canvas limit is ~16.7 MP
   const area = S.base.w * S.base.h * k * k;
   if (area > areaCap) k *= Math.sqrt(areaCap / area);
   return { k, max: Math.max(S.base.w, S.base.h) * k };
 }
-async function renderEditedPhoto(readCanvas, limit) {
+let exportChain = Promise.resolve();
+const exportIdle = () => exportChain.catch(() => {});
+function renderEditedPhoto(readCanvas, limit) { return exportChain = exportIdle().then(() => renderEditedPhotoNow(readCanvas, limit)); }
+async function renderEditedPhotoNow(readCanvas, limit) {
   const { k, max } = exportScale(limit);
   const base = S.base, tex = S.tex, styleComp = S.styleComp;
   const layersToRender = activeStyles();
   const settings = params({ compare: false, view: null });
   const w = scaledDimension(base.w, k), h = scaledDimension(base.h, k);
   const c = document.createElement('canvas');
-  const ER = new BlendRenderer(c);
+  const ER = new BlendRenderer(c), temp = [];
+  const own = x => (temp.push(x), x);
   try {
-    ER.setBase(k < 1 ? downscale(base.src, base.w, base.h, max) : base.src, base.w, base.h);
+    ER.setBase(k < 1 ? own(downscale(base.src, base.w, base.h, max)) : base.src, base.w, base.h);
     if (stockImg) ER.setPaperStock(stockImg, stockMean);
     if (wearImg) ER.setWearSource(wearImg);
     if (layersToRender.length) {
       const layers = [];
       for (const l of layersToRender) {
-        const layer = await makeStyle(l, base, Math.max(w, h)).catch(() => null);
+        const big = l.canvas && Math.max(l.canvas.width, l.canvas.height) >= Math.max(w, h) - 2;
+        const layer = big ? null : await makeStyle(l, base, Math.max(w, h)).catch(() => null);
+        if (layer) temp.push(layer);
         if (layer || l.canvas) layers.push({ ...l, canvas: layer || l.canvas });
       }
       if (layers.length) {
-        ER.setStyle(flattenStyles(layers, base.src, w, h));
+        ER.setStyle(own(flattenStyles(layers, base.src, w, h)));
         settings.style = { mode: modeByKey('normal').id, opacity: 1 };
       } else if (styleComp) ER.setStyle(styleComp);
     }
@@ -1688,6 +1716,8 @@ async function renderEditedPhoto(readCanvas, limit) {
     return await readCanvas(c);
   } finally {
     ER.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    for (const t of temp) t.width = t.height = 0;
+    c.width = c.height = 0;
   }
 }
 
