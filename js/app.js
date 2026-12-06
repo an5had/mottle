@@ -5,7 +5,7 @@ import { stats, suggest } from './analyze.js';
 import { initWelcome } from './welcome.js';
 import { initShare } from './share.js';
 import { initLayouts, LAYOUT_SOURCE_SIZE } from './layouts.js';
-import { STYLES, styleDefaults, renderStyle, analysePhoto, visionLabelFields } from './styles.js';
+import { STYLES, styleDefaults, renderStyle, analysePhoto, visionLabelFields, partOptions } from './styles.js';
 import { detectObjects, detectorReady } from './detect.js';
 import { photoProfile, textureProfile, scoreTexture, recommend, describePhoto, notePicked } from './recommend.js';
 
@@ -489,7 +489,7 @@ function clearStyles() {
 function pickStyle(key) {
   if (key === 'off') { if (activeStyles().length) clearStyles(); return; }
   if (!S.base) { toast('Add a photo first. Styles are built from it.'); return; }
-  if (S.styles[key]) { removeStyle(key); return; }
+  if (S.styles[key]) { styleEdit = key; markStyles(); renderStyleControls(); return; }   // Remove in the controls takes it off
 
   const def = styleDef(key);
   S.styles[key] = inactiveStyles.get(key) || {
@@ -500,7 +500,7 @@ function pickStyle(key) {
   markStyles(); renderStyleControls(); rebuildStyle(key, 0);
   if (!stackHint && activeStyles().length === 1) {
     stackHint = true;
-    toast(`${def.label} added · tap the tile again to turn it off`);
+    toast(`${def.label} added · tap another style to stack it`);
   } else toast(styleSelection());
 }
 function shuffleStyle() { const l = editLayer(); if (!l) return; l.seed++; rebuildStyle(l.key, 0); }
@@ -564,6 +564,12 @@ function renderStyleControls() {
       host.appendChild(c);
     }
     if (ctl.type === 'labels') host.appendChild(el('<div class="vision-label-fields"></div>'));
+    if (ctl.type === 'parts' && partOptions(ctl, o).length) {
+      const c = el(`<div class="control"><div class="control-head"><label></label></div></div>`);
+      c.querySelector('label').textContent = ctl.label;
+      c.appendChild(partsChips(ctl, o.parts, v => { o.parts = v; renderStyleControls(); rebuildStyle(def.key, 0); }));
+      host.appendChild(c);
+    }
     if (ctl.type === 'text') {
       const c = el(`<div class="control"><div class="control-head"><label for="st_${ctl.id}"></label></div><input type="text" class="text-field" id="st_${ctl.id}" maxlength="160" autocomplete="off" spellcheck="false"></div>`);
       c.querySelector('label').textContent = ctl.label;
@@ -1987,6 +1993,17 @@ const EDIT_TOOLS = [
   { id: 'warm', label: 'Warmth', type: 'range', min: -100, max: 100, def: 0 },
   { id: 'reset', label: 'Reset', type: 'action', run: () => resetEditState() },
 ];
+// switch elements on and off one by one; value holds the ones turned off
+function partsChips(c, value, set) {
+  const row = document.createElement('div'); row.className = 'chips parts-chips'; row.setAttribute('aria-label', c.label);
+  partOptions(c, styleOpts[styleEdit] || {}).forEach(([id, text]) => {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = text;
+    const enabled = !value?.[id]; b.classList.toggle('on', enabled); b.setAttribute('aria-pressed', String(enabled));
+    b.onclick = () => set({ ...(value || {}), [id]: enabled });
+    row.appendChild(b);
+  });
+  return row;
+}
 // one control: range, chips, toggle, text or the crop position grid
 function dockControl(c, value, set) {
   const w = document.createElement('div'); w.className = 'dock-ctl';
@@ -2009,6 +2026,8 @@ function dockControl(c, value, set) {
     w.innerHTML = '<label class="row-toggle flat"><div><div class="row-title"></div></div><input type="checkbox" class="switch"></label>';
     w.querySelector('.row-title').textContent = c.label;
     const i = w.querySelector('input'); i.checked = !!value; i.onchange = () => set(i.checked, true);
+  } else if (c.type === 'parts') {
+    w.appendChild(partsChips(c, value, v => set(v, true)));
   } else if (c.type === 'labels') {
     const fields = document.createElement('div');
     fields.className = 'vision-label-fields';
@@ -2029,6 +2048,7 @@ function dockCard(id, label, icon, val, on) {
 }
 // Edit and Styles: presets on the right rail, their settings in the Looks control island
 const HUD_ICON = {
+  parts: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><path d="M14 16.5l2 2 4-4"/>',
   opacity: '<path d="M12 3C8 8 5 11 5 15a7 7 0 0 0 14 0c0-4-3-7-7-12Z"/><path d="M5 15h14"/>',
   zoom: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5M8 10.5h5M10.5 8v5"/>',
   anchor: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/>',
@@ -2070,7 +2090,7 @@ function customProps() {
       ? { id: 'recheck', label: 'Recheck Vision', type: 'action', run: recheckVision }
       : { id: 'shuffle', label: `Shuffle ${def.label}`, type: 'action', run: shuffleStyle },
     { id: 'remove', label: `Remove ${def.label}`, type: 'action', run: () => removeStyle(def.key) },
-    { id: 'opacity', label: 'Intensity', type: 'range' }, ...def.controls,
+    { id: 'opacity', label: 'Intensity', type: 'range' }, ...def.controls.filter(c => c.type !== 'parts' || partOptions(c, styleOpts[def.key]).length),
   ];
 }
 function customValue(p) {

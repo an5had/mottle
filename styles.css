@@ -1493,3 +1493,7 @@ html.standalone .layout-workspace { position: absolute; height: 100lvh; }
 .vision-label-field:has(.vision-remove) .text-field { padding-right: 34px; }
 .vision-remove { position: absolute; right: 4px; bottom: 4px; width: 28px; height: 28px; border-radius: 50%; background: transparent; color: #c9897a; font-size: 18px; line-height: 1; }
 .vision-remove:hover { background: #3a2a27; }
+
+/* element switches: several can be on at once */
+.parts-chips { flex-wrap: wrap; }
+.parts-chips button:not(.on) { opacity: .5; text-decoration: line-through; }
