@@ -1061,7 +1061,7 @@ let hudRow;
 const hudControlLabels = Object.fromEntries($$('.hud-controls button').map(button => [button.dataset.control, button.getAttribute('aria-label')]));
 const looksActive = () => app.dataset.tab === 'distress';
 const textureControlsActive = () => app.dataset.tab === 'texture' || app.dataset.tab === 'adjust';
-const customHud = () => ['edit', 'styles'].includes(app.dataset.tab);
+const customHud = () => ['edit', 'styles', 'frame'].includes(app.dataset.tab);
 const hudUsesIslands = () => looksActive() || textureControlsActive() || customHud();
 const dummyRange = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 100, value: 0 });
 const hudSource = id => customHud() ? ($(app.dataset.tab === 'edit' ? '#e_' + id : '#st_' + id) || dummyRange)
@@ -1220,10 +1220,10 @@ function layoutSeg(seg) {
   th.style.transform = `translateX(${on.offsetLeft - 2}px)`;
 }
 
-const TAB_TITLES = { edit: 'Edit', texture: 'Texture', blend: 'Blend', distress: 'Looks', styles: 'Styles', adjust: 'Texture Settings' };
+const TAB_TITLES = { edit: 'Edit', texture: 'Texture', blend: 'Blend', distress: 'Looks', styles: 'Styles', frame: 'Frame', adjust: 'Texture Settings' };
 // Phone browsing uses a right-hand rail. Detailed settings use the bottom sheet.
 const phone = () => matchMedia('(max-width: 820px)').matches;
-const railMode = () => phone() && (['texture', 'edit', 'styles'].includes(app.dataset.tab) || (['blend', 'distress'].includes(app.dataset.tab) && !app.classList.contains('rail-settings')));
+const railMode = () => phone() && (['texture', 'edit', 'styles', 'frame'].includes(app.dataset.tab) || (['blend', 'distress'].includes(app.dataset.tab) && !app.classList.contains('rail-settings')));
 const selectedTool = () => ['adjust', 'blend'].includes(app.dataset.tab) ? 'texture' : app.dataset.tab;
 const toolsOpen = () => !app.classList.contains('full');
 function setSheet(open) {
@@ -1256,6 +1256,7 @@ function switchTab(name) {
   $$('.pane').forEach(p => p.classList.toggle('on', p.dataset.pane === name));
   if (name === 'blend') drawModeThumbs();
   if (name === 'styles') markStyles();
+  if (name === 'frame') renderFramePane();
   renderDock();
 }
 
@@ -1703,7 +1704,14 @@ function syncFrameOverlay(cssW, cssH, dpr) {
   if (sig === frameSig) return; frameSig = sig;
   fc.width = w; fc.height = h; fc.getContext('2d').drawImage(renderFrame(S.frame, w, h), 0, 0);
 }
-function setFrame(patch) { Object.assign(S.frame, patch); frameSig = ''; requestRender(); renderDock(); }
+function setFrame(patch) { Object.assign(S.frame, patch); frameSig = ''; requestRender(); renderDock(); renderFramePane(); }
+// desktop: the frame choices and their settings in the inspector pane
+function renderFramePane() {
+  const host = $('#framePane'); if (!host) return;
+  const chips = document.createElement('div'); chips.className = 'chips';
+  for (const [v, label] of FRAMES) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.classList.toggle('on', S.frame.type === v); b.onclick = () => setFrame({ type: v }); chips.appendChild(b); }
+  host.replaceChildren(chips, ...frameProps().map(p => dockControl(p, S.frame[p.key], v => { S.frame[p.key] = v; frameSig = ''; requestRender(); })));
+}
 
 // ---------------- export ----------------
 function exportScale(limit = 8192) {
@@ -2102,9 +2110,14 @@ const EDIT_PROPS = [
   { id: 'zoom', label: 'Zoom', type: 'range' }, { id: 'anchor', label: 'Position', type: 'anchor' },
 ];
 function customProps() {
-  if (app.dataset.tab === 'edit') return [...EDIT_PROPS,
+  if (app.dataset.tab === 'edit') return EDIT_PROPS;
+  if (app.dataset.tab === 'frame') return frameProps();
+  return styleProps();
+}
+const frameProps = () => [
     ...(S.frame.type === 'film' ? [{ id: 'fedge', key: 'edge', frame: true, label: 'Edge print', type: 'toggle' }] : []),
     ...(S.frame.type === 'instant' ? [{ id: 'fcap', key: 'caption', frame: true, label: 'Caption', type: 'text', placeholder: 'Written on the print' }] : [])];
+function styleProps() {
   const l = editLayer(); if (!l) return [];
   const def = styleDef(l.key);
   return [
@@ -2116,11 +2129,13 @@ function customProps() {
   ];
 }
 function customValue(p) {
-  if (app.dataset.tab === 'edit') return p.frame ? S.frame[p.key] : null;
+  if (p.frame) return S.frame[p.key];
+  if (app.dataset.tab === 'edit') return null;
   return styleOpts[styleEdit][p.id];
 }
 function customSet(p, v, rebuild) {
-  if (app.dataset.tab === 'edit') { if (p.frame) { S.frame[p.key] = v; frameSig = ''; requestRender(); return; } syncEditUI(); editSoon(0); return; }
+  if (p.frame) { S.frame[p.key] = v; frameSig = ''; requestRender(); return; }
+  if (app.dataset.tab === 'edit') { syncEditUI(); editSoon(0); return; }
   const o = styleOpts[styleEdit]; o[p.id] = v; if (p.sets?.[v]) Object.assign(o, p.sets[v]);
   rebuildStyle(styleEdit, p.type === 'text' ? 450 : 0);
   if (rebuild) { renderStyleControls(); syncCustomHud(true); }
@@ -2176,7 +2191,9 @@ function renderDock() {
     act('rot', S.edit.rot ? `Rotate ${S.edit.rot}°` : 'Rotate', false, () => { S.edit.rot = (S.edit.rot + 90) % 360; });
     act('flip', 'Flip', S.edit.flip, () => { S.edit.flip = !S.edit.flip; });
     act('reset', 'Reset', false, () => resetEditState());
-    const sep = document.createElement('div'); sep.className = 'rail-sep'; sep.textContent = 'Frame'; list.appendChild(sep);
+  }
+  if (app.dataset.tab === 'frame') {
+    const list = $('#editRailList'); list.replaceChildren();
     for (const [v, label] of FRAMES) {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'rail-item edit-tool' + (S.frame.type === v ? ' on' : '');
       b.innerHTML = `<span class="rt-thumb"><span class="frame-thumb ft-${v}"></span></span><span class="rt-label"></span>`;
