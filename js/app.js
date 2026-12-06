@@ -435,8 +435,8 @@ async function selectPreset(p) {
 // flattened over the photo into one canvas, which the renderer mixes in under the texture.
 S.styles = {};
 S.styleComp = null;
-const STACK = ['retro', 'comic', 'dither', 'cyber', 'vision', 'hyperbloom', 'blotch', 'micro'];   // whole-photo looks first, overlays on top
-const WHOLE = ['cyber', 'retro', 'comic', 'dither'];   // each redraws the whole photo, so only one at a time            // bottom to top
+const STACK = ['retro', 'comic', 'dither', 'cyber', 'vapor', 'cover', 'poster', 'vision', 'hyperbloom', 'blotch', 'micro', 'desktop'];   // whole-photo looks first, overlays on top
+const WHOLE = ['cyber', 'retro', 'comic', 'dither', 'vapor', 'cover', 'poster'];   // each redraws the whole photo, so only one at a time            // bottom to top
 const activeStyles = () => STACK.filter(k => S.styles[k]).map(k => S.styles[k]);
 let styleEdit = null, stackHint = false;
 const inactiveStyles = new Map();

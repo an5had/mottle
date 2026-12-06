@@ -37,6 +37,29 @@ export const STYLES = [
       { id: 'caption', label: 'Caption', type: 'text', def: '', placeholder: 'MEANWHILE…' },
       { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['dots', 'Dots'], ['ink', 'Ink lines'], ['caption', 'Caption box'], ['burst', 'Burst'], ['bubble', 'Speech bubble']] },
     ] },
+  { key: 'vapor', label: 'Vaporwave', mode: 'normal', opacity: 1,
+    blurb: 'Vaporwave: a pink-to-cyan grade, a striped sunset sun, a neon perspective grid and wide-spaced lettering.',
+    controls: [
+      { id: 'amount', label: 'Colour', type: 'range', def: 70 },
+      { id: 'title', label: 'Title', type: 'text', def: '', placeholder: 'AESTHETIC' },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['sun', 'Sunset sun'], ['grid', 'Neon grid'], ['title', 'Title'], ['glitch', 'Glitch bands'], ['scan', 'Scanlines']] },
+    ] },
+  { key: 'cover', label: 'Magazine', mode: 'normal', opacity: 1,
+    blurb: 'Turns the photo into a magazine cover: masthead, issue line, cover lines beside your subject, a badge and a barcode.',
+    controls: [
+      { id: 'look', label: 'Kind', type: 'chips', def: 'fashion', options: [['fashion', 'Fashion'], ['bold', 'Bold'], ['minimal', 'Minimal']] },
+      { id: 'title', label: 'Masthead', type: 'text', def: '', placeholder: 'MOTTLE' },
+      { id: 'headline', label: 'Headline', type: 'text', def: '', placeholder: 'THE NEW ERA' },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['masthead', 'Masthead'], ['issue', 'Issue line'], ['lines', 'Cover lines'], ['headline', 'Headline'], ['badge', 'Badge'], ['barcode', 'Barcode']] },
+    ] },
+  { key: 'poster', label: 'Movie poster', mode: 'normal', opacity: 1,
+    blurb: 'A film poster: a cinematic grade, the title in the quiet part of the frame, a tagline, festival laurels and the credits block.',
+    controls: [
+      { id: 'look', label: 'Kind', type: 'chips', def: 'blockbuster', options: [['blockbuster', 'Blockbuster'], ['indie', 'Indie'], ['horror', 'Horror']] },
+      { id: 'title', label: 'Title', type: 'text', def: '', placeholder: 'THE LONG SUMMER' },
+      { id: 'tagline', label: 'Tagline', type: 'text', def: '', placeholder: 'Some summers never end' },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['title', 'Title'], ['tagline', 'Tagline'], ['cast', 'Cast names'], ['laurels', 'Laurels'], ['date', 'Release date'], ['credits', 'Credits'], ['vignette', 'Vignette']] },
+    ] },
   { key: 'dither', label: 'Dither', mode: 'normal', opacity: 1,
     blurb: 'Ordered-dither pixels in a small palette, like early computer and handheld screens.',
     controls: [
@@ -86,6 +109,14 @@ export const STYLES = [
       { id: 'closeups', label: 'Close-ups', type: 'toggle', def: false },
       { id: 'labels', label: 'Labels', type: 'labels', def: null },
       { id: 'parts', label: 'Elements', type: 'parts', def: null, byLook: { cctv: [['frame', 'Frame'], ['header', 'Header'], ['scan', 'Scanlines'], ['boxes', 'Boxes'], ['icons', 'Icons'], ['cursor', 'Cursor'], ['footer', 'Footer']] } },
+    ] },
+  { key: 'desktop', label: 'Retro desktop', mode: 'normal', opacity: 1,
+    blurb: 'Your photo inside an old computer window: title bar, menus, a popup message, desktop icons, a taskbar and the arrow cursor.',
+    controls: [
+      { id: 'look', label: 'Kind', type: 'chips', def: 'classic', options: [['classic', 'Grey'], ['mono', 'Mono'], ['aqua', 'Aqua']] },
+      { id: 'title', label: 'Window title', type: 'text', def: '', placeholder: 'untitled.jpg' },
+      { id: 'message', label: 'Popup', type: 'text', def: '', placeholder: 'Do you want to keep this day?' },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['window', 'Window'], ['menu', 'Menu bar'], ['dialog', 'Popup'], ['icons', 'Icons'], ['taskbar', 'Taskbar'], ['cursor', 'Cursor']] },
     ] },
 ];
 // elements a style can switch off one by one; o.parts holds the ones turned off
@@ -1630,7 +1661,245 @@ function frame({ W, H, rand, o }) {
   return out;
 }
 
-const GEN = { hyperbloom, micro: micrographics, blotch, vision, retro, cyber, dither, comic };
+// ---------------- 8. Pop-culture: Vaporwave, Magazine, Movie poster, Retro desktop ----------------
+function graded({ src, srcW, srcH, W, H, thumb }, fn) {   // the photo, recoloured pixel by pixel, at output size
+  const sw = srcW || src.width, sh = srcH || src.height, k = Math.min(1, (thumb ? 256 : 1400) / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
+  const c = canvas(w, h), cx = ctx2d(c); cx.imageSmoothingQuality = 'high'; cx.drawImage(src, 0, 0, sw, sh, 0, 0, w, h);
+  const img = cx.getImageData(0, 0, w, h), d = img.data, px = [0, 0, 0];
+  for (let i = 0, n = 0; i < d.length; i += 4, n++) {
+    fn(d[i], d[i + 1], d[i + 2], (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255, (n % w) / w, (n / w | 0) / h, px);
+    d[i] = px[0]; d[i + 1] = px[1]; d[i + 2] = px[2];
+  }
+  cx.putImageData(img, 0, 0);
+  const out = canvas(W, H), x = out.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, W, H);
+  return { out, x, u: Math.min(W, H) / 100 };
+}
+function spaced(x, t, cx, y, sp, stroke) {      // text with letter spacing, centred on cx
+  const ws = [...t].map(ch => x.measureText(ch).width), tot = ws.reduce((a, b) => a + b, 0) + sp * (ws.length - 1);
+  let px = cx - tot / 2; const al = x.textAlign; x.textAlign = 'left';
+  [...t].forEach((ch, i) => { if (stroke) x.strokeText(ch, px, y); x.fillText(ch, px, y); px += ws[i] + sp; });
+  x.textAlign = al; return tot;
+}
+function areaLum(src, x0, y0, w, h) {           // mean brightness of a box of a canvas, 0..1
+  const t = canvas(6, 6), tx = ctx2d(t); tx.drawImage(src, Math.max(0, x0), Math.max(0, y0), Math.max(1, w), Math.max(1, h), 0, 0, 6, 6);
+  const d = tx.getImageData(0, 0, 6, 6).data; let s0 = 0; for (let i = 0; i < d.length; i += 4) s0 += d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; return s0 / 36 / 255;
+}
+const MONTHS = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+
+function vapor(args) {
+  const { W, H, rand, o, A } = args, amt = o.amount / 100;
+  const ramp = [[40, 8, 90], [255, 72, 170], [112, 236, 255]];
+  const { out, x, u } = graded(args, (r, g, b, L, fx, fy, px) => {
+    const t = clamp((L - 0.5) * 1.3 + 0.5), lo = t < 0.5 ? ramp[0] : ramp[1], hi = t < 0.5 ? ramp[1] : ramp[2], f = t < 0.5 ? t * 2 : t * 2 - 1, c0 = [r, g, b];
+    for (let c = 0; c < 3; c++) px[c] = (lo[c] + (hi[c] - lo[c]) * f) * amt + c0[c] * (1 - amt);
+  });
+  const title = ((o.title || '').trim() || 'AESTHETIC').toUpperCase().slice(0, 16);
+  const spots = [0.22, 0.5, 0.78], sx = spots.reduce((a, b) => (A ? salAt(A, b, 0.25) : 0) < (A ? salAt(A, a, 0.25) : 0) ? b : a) * W, sy = H * 0.3, R = u * 15;
+  const horizon = H * 0.72, glitchY = Array.from({ length: 5 }, () => [rand() * H, u * (0.6 + rand() * 2.5), (rand() - 0.5) * u * 8]);
+  ghost(x, !on(o, 'sun'), () => {
+    const t = canvas(R * 2 + 4, R * 2 + 4), tx = t.getContext('2d'), g = tx.createLinearGradient(0, 0, 0, R * 2);
+    g.addColorStop(0, '#ffe96b'); g.addColorStop(0.5, '#ff8a3d'); g.addColorStop(1, '#ff2e97');
+    tx.fillStyle = g; tx.beginPath(); tx.arc(R + 2, R + 2, R, 0, 6.29); tx.fill();
+    tx.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 6; i++) { const yy = R * (1.05 + i * 0.16), hh = R * (0.03 + i * 0.022); tx.fillRect(0, yy, R * 2 + 4, hh); }
+    x.save(); x.shadowColor = '#ff4fa8'; x.shadowBlur = u * 4; x.drawImage(t, sx - R - 2, sy - R - 2); x.restore();
+  });
+  ghost(x, !on(o, 'grid'), () => {
+    x.save(); x.strokeStyle = '#ff4fd8'; x.lineWidth = Math.max(1, u * 0.22); x.shadowColor = '#ff4fd8'; x.shadowBlur = u;
+    for (let i = 1; i <= 12; i++) { const f = (i / 12) ** 2, y = horizon + (H - horizon) * f; x.globalAlpha = 0.25 + f * 0.65; x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); }
+    x.globalAlpha = 0.7;
+    for (let i = -14; i <= 14; i++) { x.beginPath(); x.moveTo(W / 2 + i * W * 0.02, horizon); x.lineTo(W / 2 + i * W * 0.14, H); x.stroke(); }
+    x.restore();
+  });
+  ghost(x, !on(o, 'title'), () => {
+    let fs = u * 7; x.font = `800 ${fs}px ${SANS}`; const est = [...title].length * (fs * 0.75 + fs * 0.5);
+    if (est > W * 0.9) { fs *= W * 0.9 / est; x.font = `800 ${fs}px ${SANS}`; }
+    const ty = Math.min(H * 0.62, sy + R + u * 8), tx0 = clamp(sx, W * 0.3, W * 0.7); x.textBaseline = 'middle';
+    x.fillStyle = '#ff2e97'; spaced(x, title, tx0 + u * 0.6, ty + u * 0.5, fs * 0.5);
+    x.fillStyle = '#35f0ff'; spaced(x, title, tx0 - u * 0.6, ty - u * 0.5, fs * 0.5);
+    x.fillStyle = '#ffffff'; spaced(x, title, tx0, ty, fs * 0.5);
+  });
+  ghost(x, !on(o, 'glitch'), () => {
+    const snap = canvas(W, H); snap.getContext('2d').drawImage(out, 0, 0);
+    for (const [gy, gh, dx] of glitchY) x.drawImage(snap, 0, gy, W, gh, dx, gy, W, gh);
+  });
+  ghost(x, !on(o, 'scan'), () => { x.fillStyle = 'rgba(20,0,40,.12)'; for (let y = 0; y < H; y += Math.max(3, u * 0.5)) x.fillRect(0, y, W, Math.max(1, u * 0.15)); });
+  return out;
+}
+
+const COVER_KICK = ['EXCLUSIVE', 'INSIDE', 'THE ISSUE', 'NEW', 'SPECIAL', 'PLUS'];
+const COVER_BIG = ['BOLD MOVES', 'GOLDEN HOUR', 'RAW TALENT', 'FUTURE NOW', 'LIGHT & SHADOW', 'STREET STYLE', 'NEW WAVE', 'THE COMEBACK'];
+const COVER_SUB = ['How it all came together', 'The stories behind the shots', 'Everything you need this season', 'A conversation on craft', '50 ideas to steal now'];
+function cover(args) {
+  const { W, H, rand, o, A } = args, look = o.look || 'fashion', pick = a => a[rand() * a.length | 0];
+  const { out, x, u } = graded(args, (r, g, b, L, fx, fy, px) => {
+    const sat = look === 'bold' ? 1.25 : look === 'minimal' ? 0.85 : 1.08, ct = look === 'minimal' ? 0.95 : 1.1;
+    for (let c = 0; c < 3; c++) { const v = [r, g, b][c], l = L * 255; px[c] = ((l + (v - l) * sat) - 128) * ct + 128 + (look === 'minimal' ? 8 : 0); }
+  });
+  const m = u * 4.5, now = new Date(), subj = A?.regions?.[0] || { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.8 }, leftCol = (subj.x0 + subj.x1) / 2 > 0.5;
+  const accent = look === 'bold' ? '#ffd400' : look === 'minimal' ? '#111111' : '#e0242b';
+  const topLight = areaLum(out, 0, 0, W, H * 0.2) > 0.55, ink = topLight ? '#111111' : '#ffffff';
+  const name = ((o.title || '').trim() || 'MOTTLE').toUpperCase().slice(0, 12);
+  const lines = [0, 1, 2].map(() => [pick(COVER_KICK), pick(COVER_BIG), pick(COVER_SUB)]), badge = pick([['NEW', 'ISSUE'], ['100', 'IDEAS'], ['SPECIAL', 'EDITION'], ['ONLY', 'HERE']]);
+  const issue = 1 + (rand() * 60 | 0), price = (6 + rand() * 6).toFixed(2), head = ((o.headline || '').trim() || pick(COVER_BIG)).toUpperCase().slice(0, 24);
+  let mastH = u * 18;
+  ghost(x, !on(o, 'masthead'), () => {
+    let fs = look === 'minimal' ? u * 10 : u * 22; x.font = look === 'fashion' ? `400 ${fs}px ${SERIF}` : look === 'bold' ? `900 ${fs}px ${SANS}` : `300 ${fs}px ${SANS}`;
+    const sp = look === 'minimal' ? fs * 0.6 : look === 'fashion' ? -fs * 0.02 : 0;
+    const est = [...name].reduce((a, ch) => a + x.measureText(ch).width + sp, 0);
+    if (est > W - m * 2) { fs *= (W - m * 2) / est; x.font = x.font.replace(/[\d.]+px/, fs + 'px'); }
+    x.textBaseline = 'alphabetic'; mastH = fs * 0.82 + m;
+    x.fillStyle = look === 'bold' ? '#e0242b' : ink; if (look === 'bold') { x.strokeStyle = '#111'; x.lineWidth = fs * 0.04; }
+    spaced(x, name, W / 2, m + fs * 0.78, look === 'minimal' ? fs * 0.6 : look === 'fashion' ? -fs * 0.02 : 0, look === 'bold');
+  });
+  ghost(x, !on(o, 'issue'), () => {
+    x.font = `600 ${u * 1.5}px ${SANS}`; x.fillStyle = ink; x.textBaseline = 'top'; x.textAlign = 'right';
+    x.fillText(`ISSUE ${String(issue).padStart(2, '0')}  ·  ${MONTHS[now.getMonth()]} ${now.getFullYear()}  ·  $${price}`, W - m, mastH + u * 0.6); x.textAlign = 'left';
+  });
+  ghost(x, !on(o, 'lines'), () => {
+    const x0 = leftCol ? m : W - m, al = leftCol ? 'left' : 'right', colLight = areaLum(out, leftCol ? 0 : W * 0.65, H * 0.3, W * 0.35, H * 0.45) > 0.55;
+    x.textAlign = al; x.textBaseline = 'top'; let y = H * 0.34;
+    for (const [k1, big, sub] of lines) {
+      x.font = `800 ${u * 1.6}px ${SANS}`; x.fillStyle = look === 'minimal' ? (colLight ? '#111' : '#fff') : accent; x.fillText(k1, x0, y);
+      x.font = look === 'fashion' ? `italic 700 ${u * 4}px ${SERIF}` : `900 ${u * 3.8}px ${SANS}`; x.fillStyle = colLight ? '#111' : '#fff'; x.fillText(big, x0, y + u * 2.2, W * 0.4);
+      x.font = `400 ${u * 1.6}px ${SANS}`; x.fillText(sub, x0, y + u * 6.6, W * 0.4); y += u * 11;
+    }
+    x.textAlign = 'left';
+  });
+  ghost(x, !on(o, 'headline'), () => {
+    const lightB = areaLum(out, 0, H * 0.8, W, H * 0.2) > 0.55; let fs = u * 8; x.font = `900 ${fs}px ${look === 'fashion' ? SERIF : SANS}`;
+    const tw = x.measureText(head).width; if (tw > W - m * 2) { fs *= (W - m * 2) / tw; x.font = `900 ${fs}px ${look === 'fashion' ? SERIF : SANS}`; }
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillStyle = look === 'minimal' ? (lightB ? '#111' : '#fff') : accent;
+    if (look === 'bold') { x.strokeStyle = '#111'; x.lineWidth = fs * 0.06; x.strokeText(head, W / 2, H - m - u * 2); } else { x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = u * 1.5; }
+    x.fillText(head, W / 2, H - m - u * 2); x.shadowBlur = 0; x.textAlign = 'left';
+  });
+  ghost(x, !on(o, 'badge'), () => {
+    const bx = leftCol ? W - m - u * 8 : m + u * 8, by = mastH + u * 12, r = u * 7;
+    x.fillStyle = look === 'minimal' ? '#ffffff' : accent; x.beginPath(); x.arc(bx, by, r, 0, 6.29); x.fill();
+    x.save(); x.translate(bx, by); x.rotate(-0.2); x.fillStyle = look === 'bold' || look === 'minimal' ? '#111' : '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = `900 ${u * 2.8}px ${SANS}`; x.fillText(badge[0], 0, -u * 1.2, r * 1.6); x.font = `700 ${u * 1.5}px ${SANS}`; x.fillText(badge[1], 0, u * 1.8, r * 1.6); x.restore();
+  });
+  ghost(x, !on(o, 'barcode'), () => {
+    const bw = u * 11, bh = u * 7, bx = leftCol ? W - m - bw : m, by = H - m - bh - u * 10;
+    x.fillStyle = '#fff'; x.fillRect(bx, by, bw, bh); x.fillStyle = '#111'; let px2 = bx + u * 0.8;
+    while (px2 < bx + bw - u * 0.8) { const w2 = u * (0.12 + rand() * 0.35); if (rand() < 0.62) x.fillRect(px2, by + u * 0.6, w2, bh - u * 2.4); px2 += w2 + u * 0.15; }
+    x.font = `500 ${u * 1.1}px ${MONO}`; x.textBaseline = 'bottom'; x.fillText(`0 ${(rand() * 1e5 | 0).toString().padStart(5, '0')} ${(rand() * 1e5 | 0).toString().padStart(5, '0')} ${issue}`, bx + u * 0.6, by + bh - u * 0.3, bw - u * 1.2);
+  });
+  return out;
+}
+
+const CAST = ['ARI LANE', 'NOAH VALE', 'MIRA OKAFOR', 'JUNE ADLER', 'THEO MARSH', 'LENA KIRA', 'SOL REYES', 'IDA NORTH'];
+const TAGS = ['Some summers never end', 'Nothing stays hidden forever', 'Every journey has a price', 'The last light is the brightest', 'You can never go back', 'It was only ever us'];
+function poster(args) {
+  const { W, H, rand, o, A } = args, look = o.look || 'blockbuster', pick = a => a[rand() * a.length | 0];
+  const { out, x, u } = graded(args, (r, g, b, L, fx, fy, px) => {
+    if (look === 'horror') { const v = clamp((L - 0.5) * 1.35 + 0.42) * 255; px[0] = v * 0.92 + r * 0.08; px[1] = v * 0.97 + g * 0.03; px[2] = v * 0.94 + b * 0.06; return; }
+    if (look === 'indie') { const l = L * 255; for (let c = 0; c < 3; c++) px[c] = 26 + (l + ([r, g, b][c] - l) * 0.7) * 0.86 + [10, 4, -6][c]; return; }
+    const t = clamp((L - 0.5) * 1.2 + 0.5), sh = [12, 46, 58], hi = [255, 196, 140];
+    for (let c = 0; c < 3; c++) { const tone = sh[c] + (hi[c] - sh[c]) * t; px[c] = tone * 0.45 + ([r, g, b][c] - L * 255 + t * 255) * 0.55; }
+  });
+  const m = u * 5, now = new Date(), top = !A || salAt(A, 0.5, 0.15) < salAt(A, 0.5, 0.8);
+  const title = ((o.title || '').trim() || 'THE LONG SUMMER').slice(0, 28), tag = (o.tagline || '').trim() || pick(TAGS);
+  const cast = CAST.map(n => [rand(), n]).sort((p0, p1) => p0[0] - p1[0]).slice(0, 3).map(p0 => p0[1]), studio = pick(['NORTHLIGHT', 'PALE FIRE', 'SILVER HOUR', 'LOW TIDE']);
+  const day = 1 + (rand() * 28 | 0), mon = MONTHS[(now.getMonth() + 1 + (rand() * 4 | 0)) % 12];
+  const titleY = top ? H * 0.2 : H * 0.74;
+  ghost(x, !on(o, 'vignette'), () => { const g = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) * 0.6); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${look === 'indie' ? 0.35 : 0.7})`); x.fillStyle = g; x.fillRect(0, 0, W, H); });
+  const ink = look === 'horror' ? '#d7d2c8' : '#ffffff';
+  ghost(x, !on(o, 'cast'), () => { x.font = `600 ${u * 1.7}px ${SANS}`; x.fillStyle = ink; x.textBaseline = 'top'; spaced(x, cast.join('    '), W / 2, m, u * 0.35); });
+  ghost(x, !on(o, 'tagline'), () => { x.font = look === 'indie' ? `italic 400 ${u * 2.2}px ${SERIF}` : `500 ${u * 1.6}px ${SANS}`; x.fillStyle = ink; x.textBaseline = 'middle'; spaced(x, look === 'indie' ? tag : tag.toUpperCase(), W / 2, top ? titleY - u * 9 : titleY - u * 10, look === 'indie' ? 0 : u * 0.5); });
+  ghost(x, !on(o, 'title'), () => {
+    const t = look === 'indie' ? title.toLowerCase() : title.toUpperCase(); let fs = look === 'indie' ? u * 7 : u * 11;
+    const fam = look === 'blockbuster' ? `800 ${fs}px ${SANS}` : look === 'indie' ? `300 ${fs}px ${SERIF}` : `700 ${fs}px ${SERIF}`;
+    x.font = fam; const sp = look === 'blockbuster' ? fs * 0.12 : look === 'indie' ? fs * 0.05 : fs * 0.02;
+    const est = [...t].reduce((a, ch) => a + x.measureText(ch).width + sp, 0); if (est > W - m * 2) { fs *= (W - m * 2) / est; x.font = fam.replace(/[\d.]+px/, fs + 'px'); }
+    x.textBaseline = 'middle'; x.fillStyle = look === 'horror' ? '#c1121f' : ink;
+    if (look === 'blockbuster') { x.save(); x.shadowColor = 'rgba(255,170,90,.6)'; x.shadowBlur = u * 3; }
+    spaced(x, t, W / 2, titleY, sp * (fs / (look === 'indie' ? u * 7 : u * 11)));
+    if (look === 'blockbuster') x.restore();
+  });
+  ghost(x, !on(o, 'laurels'), () => {
+    const ly = top ? titleY + u * 12 : titleY - u * 22, lx = W / 2, r = u * 6;
+    x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = Math.max(1, u * 0.2);
+    for (const sd of [-1, 1]) for (let i = 0; i < 7; i++) {
+      const a = Math.PI / 2 + sd * (0.35 + i * 0.32), px = lx + sd * u * 9 + Math.cos(a) * r * sd * -1, py = ly + Math.sin(a) * r * 0.2 - (i - 3) * u * 1.1;
+      x.save(); x.translate(lx + sd * (u * 10.5 - Math.abs(3 - i) * u * 0.9), ly - (i - 3) * u * 1.7); x.rotate(sd * (0.9 - i * 0.18)); x.beginPath(); x.ellipse(0, 0, u * 0.75, u * 1.8, 0, 0, 6.29); x.fill(); x.restore();
+    }
+    x.font = `700 ${u * 1.2}px ${SANS}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('OFFICIAL SELECTION', lx, ly - u * 1.2); x.font = `500 ${u * 1}px ${SANS}`; x.fillText(`FILM FESTIVAL ${now.getFullYear()}`, lx, ly + u * 0.8); x.textAlign = 'left';
+  });
+  ghost(x, !on(o, 'credits'), () => {
+    const y0 = H - m - u * 6.5, roles = ['DIRECTED BY', 'WRITTEN BY', 'MUSIC BY', 'EDITED BY', 'PRODUCED BY', 'CASTING BY'];
+    x.save(); x.translate(W / 2, y0); x.scale(0.72, 1); x.fillStyle = ink; x.globalAlpha = 0.85; x.textAlign = 'center'; x.textBaseline = 'top'; x.font = `500 ${u * 1.25}px ${SANS}`;
+    x.fillText(`${studio} PICTURES PRESENTS  A ${studio} PRODUCTION  ${cast.join('  ')}`, 0, 0, (W - m * 2) / 0.72);
+    x.fillText(roles.map(rl => `${rl} ${pick(CAST)}`).join('   '), 0, u * 1.6, (W - m * 2) / 0.72); x.restore();
+  });
+  ghost(x, !on(o, 'date'), () => { x.font = `700 ${u * 2}px ${SANS}`; x.fillStyle = look === 'horror' ? '#c1121f' : ink; x.textBaseline = 'middle'; spaced(x, rand() < 0.35 ? 'COMING SOON' : `${mon} ${day}`, W / 2, H - m - u * 9, u * 0.6); });
+  return out;
+}
+
+const DESK_MSG = ['Do you want to keep this day?', 'This moment cannot be saved.', 'Memory almost full.', 'Are you sure you want to leave?', 'Feelings.exe has stopped responding.'];
+function desktop({ W, H, rand, o, A }) {
+  const out = canvas(W, H), x = out.getContext('2d'), u = Math.min(W, H) / 100, look = o.look || 'classic', pick = a => a[rand() * a.length | 0];
+  const P = look === 'mono' ? { face: '#ffffff', bar: '#ffffff', text: '#000000', barText: '#000000', hi: '#ffffff', lo: '#000000' }
+    : look === 'aqua' ? { face: '#e8eef6', bar: '#5a9ae8', text: '#111111', barText: '#ffffff', hi: '#ffffff', lo: '#7d8ea6' }
+    : { face: '#c0c0c0', bar: '#000080', text: '#000000', barText: '#ffffff', hi: '#ffffff', lo: '#808080' };
+  const B = Math.max(2, u * 0.9), tb = u * 4.6, title = (o.title || '').trim() || 'untitled.jpg', msg = (o.message || '').trim() || pick(DESK_MSG);
+  const now = new Date(), clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const bevel = (x0, y0, w, h, inset) => { x.lineWidth = Math.max(1, u * 0.2); x.strokeStyle = inset ? P.lo : P.hi; x.beginPath(); x.moveTo(x0, y0 + h); x.lineTo(x0, y0); x.lineTo(x0 + w, y0); x.stroke(); x.strokeStyle = inset ? P.hi : P.lo; x.beginPath(); x.moveTo(x0 + w, y0); x.lineTo(x0 + w, y0 + h); x.lineTo(x0, y0 + h); x.stroke(); };
+  const titleBar = (x0, y0, w, h, label) => {
+    if (look === 'mono') { x.fillStyle = '#fff'; x.fillRect(x0, y0, w, h); x.fillStyle = '#000'; for (let yy = y0 + h * 0.2; yy < y0 + h * 0.85; yy += h * 0.14) x.fillRect(x0 + u, yy, w - u * 2, Math.max(1, h * 0.05)); x.font = `700 ${h * 0.5}px ${SANS}`; const tw = x.measureText(label).width + u * 2; x.fillStyle = '#fff'; x.fillRect(x0 + w / 2 - tw / 2, y0, tw, h); x.fillStyle = '#000'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(label, x0 + w / 2, y0 + h / 2); x.textAlign = 'left'; return; }
+    const g = x.createLinearGradient(x0, 0, x0 + w, 0); g.addColorStop(0, P.bar); g.addColorStop(1, look === 'aqua' ? '#9cc8ff' : '#1084d0'); x.fillStyle = g; x.fillRect(x0, y0, w, h);
+    x.fillStyle = P.barText; x.font = `700 ${h * 0.5}px ${SANS}`; x.textBaseline = 'middle'; x.fillText(label, x0 + u * 1.2, y0 + h / 2, w * 0.6);
+    for (let i = 0; i < 3; i++) {
+      const bs = h * 0.72, bx = x0 + w - (3 - i) * (bs + u * 0.4) - u * 0.4, by = y0 + (h - bs) / 2;
+      if (look === 'aqua') { x.fillStyle = ['#ff5f57', '#febc2e', '#28c840'][2 - i]; x.beginPath(); x.arc(bx + bs / 2, by + bs / 2, bs * 0.4, 0, 6.29); x.fill(); continue; }
+      x.fillStyle = P.face; x.fillRect(bx, by, bs, bs); bevel(bx, by, bs, bs); x.fillStyle = '#000'; x.font = `700 ${bs * 0.7}px ${SANS}`; x.textAlign = 'center'; x.fillText(['_', '□', '×'][i], bx + bs / 2, by + bs / 2); x.textAlign = 'left';
+    }
+  };
+  const taskH = u * 5, quiet = (fx, fy) => (A ? salAt(A, fx, fy) : 0);
+  const dSpots = [[0.3, 0.3], [0.7, 0.3], [0.3, 0.65], [0.7, 0.65], [0.5, 0.4]], ds = dSpots.reduce((a, b) => quiet(...b) + rand() * 0.15 < quiet(...a) ? b : a);
+  ghost(x, !on(o, 'window'), () => {
+    x.fillStyle = P.face; x.beginPath(); x.rect(0, 0, W, H); x.rect(B, tb + B, W - B * 2, H - tb - B * 2 - (on(o, 'taskbar') ? taskH : 0)); x.fill('evenodd');
+    bevel(0.5, 0.5, W - 1, H - 1); titleBar(B, B, W - B * 2, tb - B, title);
+    if (look === 'mono') { x.strokeStyle = '#000'; x.lineWidth = Math.max(1, u * 0.25); x.strokeRect(B, tb + B, W - B * 2, H - tb - B * 2 - (on(o, 'taskbar') ? taskH : 0)); }
+  });
+  ghost(x, !on(o, 'menu'), () => {
+    const mh = u * 3.2; x.fillStyle = P.face; x.fillRect(B, tb + B, W - B * 2, mh); x.fillStyle = P.text; x.font = `400 ${mh * 0.6}px ${SANS}`; x.textBaseline = 'middle';
+    let px = B + u * 1.2; for (const t of ['File', 'Edit', 'View', 'Image', 'Help']) { x.fillText(t, px, tb + B + mh / 2); px += x.measureText(t).width + u * 2.2; }
+    x.fillStyle = P.lo; x.fillRect(B, tb + B + mh - 1, W - B * 2, 1);
+  });
+  ghost(x, !on(o, 'icons'), () => {
+    const names = ['memories', 'summer_final', 'Trash'], ix = W - B - u * 9;
+    names.forEach((nm, i) => {
+      const iy = tb + u * 8 + i * u * 11; x.fillStyle = i === 2 ? '#d8d8d8' : '#f5c84c'; x.strokeStyle = '#000'; x.lineWidth = Math.max(1, u * 0.15);
+      if (i === 2) { x.fillRect(ix + u * 2, iy, u * 4, u * 5); x.strokeRect(ix + u * 2, iy, u * 4, u * 5); } else { x.fillRect(ix + u * 1, iy + u, u * 6, u * 4); x.strokeRect(ix + u * 1, iy + u, u * 6, u * 4); x.fillRect(ix + u * 1, iy + u * 0.3, u * 2.5, u * 0.8); }
+      x.font = `500 ${u * 1.3}px ${SANS}`; x.textAlign = 'center'; x.textBaseline = 'top'; x.lineWidth = u * 0.35; x.strokeStyle = 'rgba(0,0,0,.7)'; x.strokeText(nm, ix + u * 4, iy + u * 5.6); x.fillStyle = '#fff'; x.fillText(nm, ix + u * 4, iy + u * 5.6); x.textAlign = 'left';
+    });
+  });
+  let okX = W / 2, okY = H / 2;
+  ghost(x, !on(o, 'dialog'), () => {
+    x.font = `400 ${u * 1.7}px ${SANS}`; const dw = Math.max(u * 34, x.measureText(msg).width + u * 14), dh = u * 15, dx = clamp(ds[0] * W - dw / 2, u * 3, W - dw - u * 3), dy = clamp(ds[1] * H - dh / 2, tb + u * 6, H - dh - u * 8);
+    x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(dx + u * 0.8, dy + u * 0.8, dw, dh);
+    x.fillStyle = P.face; x.fillRect(dx, dy, dw, dh); bevel(dx, dy, dw, dh); if (look === 'mono') { x.strokeStyle = '#000'; x.lineWidth = Math.max(1, u * 0.25); x.strokeRect(dx, dy, dw, dh); }
+    titleBar(dx + u * 0.4, dy + u * 0.4, dw - u * 0.8, u * 3.4, look === 'mono' ? 'Alert' : 'System');
+    x.fillStyle = look === 'mono' ? '#000' : '#f5c84c'; x.beginPath(); x.moveTo(dx + u * 4.5, dy + u * 5.5); x.lineTo(dx + u * 7.5, dy + u * 10.5); x.lineTo(dx + u * 1.5, dy + u * 10.5); x.closePath(); x.fill(); x.strokeStyle = '#000'; x.lineWidth = Math.max(1, u * 0.15); x.stroke();
+    x.fillStyle = look === 'mono' ? '#fff' : '#000'; x.font = `900 ${u * 2.6}px ${SANS}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('!', dx + u * 4.5, dy + u * 9); x.textAlign = 'left';
+    x.fillStyle = P.text; x.font = `400 ${u * 1.7}px ${SANS}`; x.fillText(msg, dx + u * 10, dy + u * 7.8);
+    ['OK', 'Cancel'].forEach((t, i) => { const bw = u * 9, bh = u * 3, bx = dx + dw - (2 - i) * (bw + u * 1.2) - u * 0.2, by = dy + dh - bh - u * 1.4; x.fillStyle = P.face; x.fillRect(bx, by, bw, bh); bevel(bx, by, bw, bh); x.strokeStyle = '#000'; if (look !== 'classic') { x.lineWidth = Math.max(1, u * 0.2); x.strokeRect(bx, by, bw, bh); } x.fillStyle = P.text; x.textAlign = 'center'; x.fillText(t, bx + bw / 2, by + bh / 2); x.textAlign = 'left'; if (!i) { okX = bx + bw * 0.7; okY = by + bh * 0.8; } });
+  });
+  ghost(x, !on(o, 'taskbar'), () => {
+    const y0 = H - B - taskH; x.fillStyle = P.face; x.fillRect(B, y0, W - B * 2, taskH); x.fillStyle = P.hi; x.fillRect(B, y0, W - B * 2, Math.max(1, u * 0.2));
+    const sw2 = u * 10; bevel(B + u * 0.6, y0 + u * 0.7, sw2, taskH - u * 1.4); x.fillStyle = P.text; x.font = `700 ${u * 1.8}px ${SANS}`; x.textBaseline = 'middle'; x.fillText('▦ Menu', B + u * 1.4, y0 + taskH / 2);
+    const tw = u * 22; bevel(B + u * 12, y0 + u * 0.7, tw, taskH - u * 1.4, true); x.font = `400 ${u * 1.6}px ${SANS}`; x.fillText(title, B + u * 13, y0 + taskH / 2, tw - u * 2);
+    const cw = u * 9; bevel(W - B - cw - u * 0.6, y0 + u * 0.7, cw, taskH - u * 1.4, true); x.textAlign = 'center'; x.fillText(clock, W - B - cw / 2 - u * 0.6, y0 + taskH / 2); x.textAlign = 'left';
+  });
+  ghost(x, !on(o, 'cursor'), () => {
+    const s0 = u * 0.32, cx = okX, cy = okY, pts = [[0, 0], [0, 16], [4, 12], [7, 18], [9, 17], [6, 11], [11, 11]];
+    x.beginPath(); pts.forEach(([a, b], i) => x[i ? 'lineTo' : 'moveTo'](cx + a * s0, cy + b * s0)); x.closePath(); x.fillStyle = '#fff'; x.fill(); x.strokeStyle = '#000'; x.lineWidth = Math.max(1, u * 0.18); x.stroke();
+  });
+  return out;
+}
+
+const GEN = { hyperbloom, micro: micrographics, blotch, vision, retro, cyber, dither, comic, vapor, cover, poster, desktop };
 // photo: a canvas of the photo (≤ ~1024). src: the full-resolution source (Computer Vision draws from it).
 // W, H: output size, same aspect as the photo.
 export async function renderStyle(key, { photo, src, srcW, srcH, W, H, seed = 1, opts, name, thumb = false, analysis, detections }) {
