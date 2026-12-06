@@ -40,6 +40,15 @@ export const STYLES = [
       { id: 'stamp', label: 'Date stamp', type: 'toggle', def: true },
       { id: 'palette', label: 'Dither colours', type: 'chips', def: 'mono', options: [['mono', 'Mono'], ['pocket', 'Pocket'], ['amber', 'Amber'], ['cga', 'Neon']] },
     ] },
+  { key: 'cyber', label: 'Cybercore', mode: 'normal', opacity: 1,
+    blurb: 'Y2K retro-futurism: icy blue grade, blooming highlights, a chrome title, sparkles and glowing interface lines.',
+    controls: [
+      { id: 'tint', label: 'Colour', type: 'chips', def: 'ice', options: [['ice', 'Ice blue'], ['uv', 'Ultraviolet'], ['chrome', 'Chrome'], ['acid', 'Acid']] },
+      { id: 'glow', label: 'Glow', type: 'range', def: 55 },
+      { id: 'title', label: 'Title', type: 'text', def: '', placeholder: 'CYBER' },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['title', 'Chrome title'], ['stars', 'Sparkles'], ['orbit', 'Orbit rings'], ['ui', 'Interface'], ['eq', 'Equaliser'],
+        ['glow', 'Bloom'], ['aberr', 'Colour split'], ['scan', 'Scanlines'], ['grain', 'Grain']] },
+    ] },
   { key: 'vision', label: 'Computer Vision', mode: 'normal', opacity: 1,
     blurb: 'Finds people and objects on this device and frames them like detection software.',
     controls: [
@@ -1232,7 +1241,108 @@ function retro({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
   return out;
 }
 
-const GEN = { hyperbloom, micro: micrographics, blotch, vision, retro };
+// ---------------- 6. Cybercore ----------------
+// Late-90s / Y2K retro-futurism in one go: an icy split-tone grade with blooming highlights and a colour
+// split, a chrome title, four-point sparkles, thin interface chrome, orbit rings and equaliser bars.
+const CYBER_TINT = {
+  ice: { sh: [2, 14, 70], hi: [176, 216, 255], sat: 0.6, ui: '#e4f6ff', glow: '#7fd4ff' },
+  uv: { sh: [26, 4, 72], hi: [214, 190, 255], sat: 0.55, ui: '#f1e6ff', glow: '#b48cff' },
+  chrome: { sh: [16, 20, 30], hi: [236, 241, 247], sat: 0.15, ui: '#f2f6fa', glow: '#cfe3ff' },
+  acid: { sh: [8, 38, 30], hi: [228, 255, 196], sat: 0.6, ui: '#eaffd0', glow: '#c8f53c' },
+};
+function sparkle(x, cx, cy, r, fill) {        // a four-point star with concave sides
+  x.beginPath();
+  for (let k = 0; k < 4; k++) {
+    const a = k * Math.PI / 2 - Math.PI / 2, b = a + Math.PI / 4;
+    x[k ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+    x.quadraticCurveTo(cx + Math.cos(b) * r * 0.12, cy + Math.sin(b) * r * 0.12, cx + Math.cos(a + Math.PI / 2) * r, cy + Math.sin(a + Math.PI / 2) * r);
+  }
+  x.closePath(); x.fillStyle = fill; x.fill();
+}
+function chromeFill(x, y0, y1) {
+  const g = x.createLinearGradient(0, y0, 0, y1);
+  [[0, '#ffffff'], [0.32, '#b4cbea'], [0.5, '#1b2c58'], [0.56, '#4d6d9e'], [0.8, '#eef6ff'], [1, '#8ba7cd']].forEach(([s, c]) => g.addColorStop(s, c));
+  return g;
+}
+function cyber({ src, srcW, srcH, W, H, rand, thumb, o, A, name }) {
+  const T = CYBER_TINT[o.tint] || CYBER_TINT.ice, sw = srcW || src.width, sh = srcH || src.height, glowAmt = o.glow / 100;
+  const k = Math.min(1, (thumb ? 256 : 1400) / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
+  const wc = canvas(w, h), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high'; wx.drawImage(src, 0, 0, sw, sh, 0, 0, w, h);
+  const img = wx.getImageData(0, 0, w, h), d = img.data, s = new Uint8ClampedArray(d);
+  const split = on(o, 'aberr') ? Math.max(1, Math.round(w * 0.0025)) : 0, cl = v => v < 0 ? 0 : v >= w ? w - 1 : v;
+  // the grade: contrast, shadows pushed into the tint, highlights to icy white, a little of the photo's own colour kept
+  const hl = canvas(w, h), hx = hl.getContext('2d'), hi = hx.createImageData(w, h), hd = hi.data;
+  for (let y = 0; y < h; y++) for (let x0 = 0; x0 < w; x0++) {
+    const i = y * w + x0, p = i * 4, pr = (y * w + cl(x0 + split)) * 4, pb = (y * w + cl(x0 - split)) * 4;
+    const r = s[pr], g = s[p + 1], b = s[pb + 2], L = r * 0.299 + g * 0.587 + b * 0.114, l = clamp((L / 255 - 0.5) * 1.5 + 0.5);
+    for (let c = 0; c < 3; c++) {
+      const tone = T.sh[c] + (T.hi[c] - T.sh[c]) * l, own = l * 255 + ([r, g, b][c] - L) * T.sat;
+      d[p + c] = tone * 0.58 + own * 0.42 + (on(o, 'grain') ? (Math.random() - 0.5) * 22 : 0);
+    }
+    const bloom = clamp((l - 0.75) / 0.25);
+    hd[p] = T.hi[0]; hd[p + 1] = T.hi[1]; hd[p + 2] = T.hi[2]; hd[p + 3] = bloom * 255;
+  }
+  wx.putImageData(img, 0, 0); hx.putImageData(hi, 0, 0);
+  const out = canvas(W, H), x = out.getContext('2d'), u = Math.min(W, H) / 100;
+  x.imageSmoothingQuality = 'high'; x.drawImage(wc, 0, 0, W, H);
+  if (on(o, 'glow') && glowAmt > 0) {           // bloom: the highlights, shrunk and scaled back up soft
+    const sm = canvas(Math.max(4, w / 14), Math.max(4, h / 14)), smx = sm.getContext('2d'); smx.imageSmoothingQuality = 'high'; smx.drawImage(hl, 0, 0, sm.width, sm.height);
+    x.save(); x.globalCompositeOperation = 'screen'; x.globalAlpha = 0.2 + glowAmt * 0.5; x.drawImage(sm, 0, 0, W, H); x.globalAlpha = glowAmt * 0.3; x.drawImage(hl, 0, 0, W, H); x.restore();
+  }
+  if (on(o, 'scan')) { x.fillStyle = 'rgba(0,10,40,.10)'; for (let y = 0; y < H; y += Math.max(3, u * 0.5)) x.fillRect(0, y, W, Math.max(1, u * 0.14)); }
+
+  const ui = T.ui, lw = Math.max(1, u * 0.16), m = u * 4, now = new Date();
+  const topQuiet = !A || salAt(A, 0.5, 0.14) <= salAt(A, 0.5, 0.86);
+  const title = ((o.title || '').trim() || 'CYBER').toUpperCase().slice(0, 14);
+  const ty = topQuiet ? H * 0.17 : H * 0.83;
+  x.lineJoin = 'round';
+  ghost(x, !on(o, 'orbit'), () => {             // orbit rings swept around the title
+    x.strokeStyle = ui; x.lineWidth = lw * 1.4; x.shadowColor = T.glow; x.shadowBlur = u * 1.2;
+    for (let k2 = 0; k2 < 2; k2++) { x.beginPath(); x.ellipse(W / 2 + (rand() - 0.5) * u * 6, ty, W * (0.38 + k2 * 0.06), H * (0.06 + k2 * 0.02), -0.12 + rand() * 0.08, 0, 6.29); x.stroke(); }
+    x.shadowBlur = 0;
+  });
+  ghost(x, !on(o, 'title'), () => {             // a chrome Y2K wordmark
+    let fs = u * 18; x.font = `italic 900 ${fs}px ${SANS}`;
+    const tw = x.measureText(title).width; if (tw > W * 0.86) { fs *= W * 0.86 / tw; x.font = `italic 900 ${fs}px ${SANS}`; }
+    x.save(); x.translate(W / 2, ty); x.transform(1, 0, -0.12, 1, 0, 0); x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.shadowColor = T.glow; x.shadowBlur = u * 2.5; x.lineWidth = fs * 0.09; x.strokeStyle = '#0a1540'; x.strokeText(title, 0, 0); x.shadowBlur = 0;
+    x.fillStyle = chromeFill(x, -fs * 0.45, fs * 0.45); x.fillText(title, 0, 0);
+    x.lineWidth = Math.max(1, fs * 0.012); x.strokeStyle = 'rgba(255,255,255,.85)'; x.strokeText(title, 0, 0);
+    x.restore();
+  });
+  ghost(x, !on(o, 'stars'), () => {             // sparkles in the quiet areas, one big one by the title
+    sparkle(x, W / 2 + W * 0.36 * (rand() < 0.5 ? -1 : 1), ty - u * 7, u * 6, chromeFill(x, ty - u * 13, ty - u));
+    for (let n = 0; n < 7; n++) {
+      for (let t = 0; t < 30; t++) {
+        const fx = 0.06 + rand() * 0.88, fy = 0.06 + rand() * 0.88;
+        if (A && salAt(A, fx, fy) > 0.5) continue;
+        const r = u * (1 + rand() * 3); x.shadowColor = T.glow; x.shadowBlur = r; sparkle(x, fx * W, fy * H, r, '#ffffff'); x.shadowBlur = 0; break;
+      }
+    }
+  });
+  ghost(x, !on(o, 'ui'), () => {                // thin interface chrome: brackets, labels, pills, a barcode
+    x.strokeStyle = ui; x.fillStyle = ui; x.lineWidth = lw; x.font = `500 ${u * 1.3}px ${MONO}`; x.textBaseline = 'top';
+    const L2 = u * 4; x.beginPath();
+    for (const [cx, cy, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) { x.moveTo(cx + sx * L2, cy); x.lineTo(cx, cy); x.lineTo(cx, cy + sy * L2); }
+    x.stroke();
+    const code = (rand() * 0xffff | 0).toString(16).toUpperCase().padStart(4, '0');
+    x.fillText(`SYS.${code} // ONLINE`, m + u * 1.5, m + u * 1.2);
+    x.textAlign = 'right'; x.fillText(`V${(1 + rand() * 8).toFixed(1)} · ©${now.getFullYear()}`, W - m - u * 1.5, m + u * 1.2); x.textAlign = 'left';
+    const side = topQuiet ? H - m - u * 9 : m + u * 4;
+    ['LINK', 'SYNC', 'DREAM'].forEach((t, i) => { const px = m + u * 1.5 + i * u * 9; x.beginPath(); x.roundRect(px, side, u * 8, u * 2.6, u * 1.3); x.stroke(); x.textAlign = 'center'; x.fillText(t, px + u * 4, side + u * 0.6); x.textAlign = 'left'; });
+    let bx = W - m - u * 14; const by = side; while (bx < W - m - u * 1.5) { const bw = lw * (1 + (rand() * 3 | 0)); if (rand() < 0.6) x.fillRect(bx, by, bw, u * 2.6); bx += bw + lw * 1.5; }
+    x.beginPath(); x.arc(W - m - u * 2, H / 2, u * 1.6, 0, 6.29); x.moveTo(W - m - u * 4.5, H / 2); x.lineTo(W - m + u * 0.5, H / 2); x.moveTo(W - m - u * 2, H / 2 - u * 2.5); x.lineTo(W - m - u * 2, H / 2 + u * 2.5); x.stroke();
+  });
+  ghost(x, !on(o, 'eq'), () => {                // equaliser bars along the bottom edge
+    const n = 48, bw = (W - m * 2) / n, base = H - m - u * 1.5;
+    x.fillStyle = ui; x.globalAlpha = 0.85;
+    for (let i = 0; i < n; i++) { const hgt = u * (0.6 + Math.abs(Math.sin(i * 0.37 + rand() * 0.9)) * 3.4 * rand()); for (let yy = 0; yy < hgt; yy += u * 0.55) x.fillRect(m + i * bw + bw * 0.15, base - yy, bw * 0.7, u * 0.35); }
+    x.globalAlpha = 1;
+  });
+  return out;
+}
+
+const GEN = { hyperbloom, micro: micrographics, blotch, vision, retro, cyber };
 // photo: a canvas of the photo (≤ ~1024). src: the full-resolution source (Computer Vision draws from it).
 // W, H: output size, same aspect as the photo.
 export async function renderStyle(key, { photo, src, srcW, srcH, W, H, seed = 1, opts, name, thumb = false, analysis, detections }) {
