@@ -5,7 +5,7 @@ import { stats, suggest } from './analyze.js';
 import { initWelcome } from './welcome.js';
 import { initShare } from './share.js';
 import { initLayouts, LAYOUT_SOURCE_SIZE } from './layouts.js';
-import { STYLES, styleDefaults, renderStyle, analysePhoto, visionLabelFields, partOptions } from './styles.js';
+import { STYLES, styleDefaults, renderStyle, analysePhoto, visionLabelFields, partOptions, FRAMES, renderFrame } from './styles.js';
 import { detectObjects, detectorReady } from './detect.js';
 import { photoProfile, textureProfile, scoreTexture, recommend, describePhoto, notePicked } from './recommend.js';
 
@@ -141,6 +141,7 @@ function render() {
   }
   view.style.width = cssW + 'px'; view.style.height = cssH + 'px';
   R.render(params(), pw, ph);
+  syncFrameOverlay(cssW, cssH, dpr);
   renderLoupe();
 }
 
@@ -434,7 +435,8 @@ async function selectPreset(p) {
 // flattened over the photo into one canvas, which the renderer mixes in under the texture.
 S.styles = {};
 S.styleComp = null;
-const STACK = ['retro', 'comic', 'dither', 'cyber', 'vision', 'hyperbloom', 'blotch', 'micro', 'frame'];   // full-frame looks first, the frame last            // bottom to top
+const STACK = ['retro', 'comic', 'dither', 'cyber', 'vision', 'hyperbloom', 'blotch', 'micro'];   // whole-photo looks first, overlays on top
+const WHOLE = ['cyber', 'retro', 'comic', 'dither'];   // each redraws the whole photo, so only one at a time            // bottom to top
 const activeStyles = () => STACK.filter(k => S.styles[k]).map(k => S.styles[k]);
 let styleEdit = null, stackHint = false;
 const inactiveStyles = new Map();
@@ -491,6 +493,7 @@ function pickStyle(key) {
   if (!S.base) { toast('Add a photo first. Styles are built from it.'); return; }
   if (S.styles[key]) { styleEdit = key; markStyles(); renderStyleControls(); return; }   // Remove in the controls takes it off
 
+  if (WHOLE.includes(key)) for (const k of WHOLE) if (k !== key && S.styles[k]) removeStyle(k);   // swap, don't bury one under another
   const def = styleDef(key);
   S.styles[key] = inactiveStyles.get(key) || {
     key, seed: (Math.random() * 1e9) | 0, opacity: def.opacity, mode: def.mode, canvas: null,
@@ -1688,6 +1691,20 @@ function bindSheetDrag() {
   addEventListener('resize', () => { if (app.dataset.tab) setSheet(toolsOpen()); });
 }
 
+// ---------------- frame: a finishing border drawn over the finished picture ----------------
+S.frame = { type: 'none', edge: true, caption: '' };
+let frameSig = '';
+function syncFrameOverlay(cssW, cssH, dpr) {
+  const fc = $('#frameOverlay'); if (!fc) return;
+  const show = S.frame.type !== 'none' && !S.zoom;
+  fc.hidden = !show; if (!show) return;
+  Object.assign(fc.style, { width: cssW + 'px', height: cssH + 'px' });   // centred over the photo, like the photo in its frame
+  const w = Math.round(cssW * dpr), h = Math.round(cssH * dpr), sig = [w, h, S.frame.type, S.frame.edge, S.frame.caption].join('|');
+  if (sig === frameSig) return; frameSig = sig;
+  fc.width = w; fc.height = h; fc.getContext('2d').drawImage(renderFrame(S.frame, w, h), 0, 0);
+}
+function setFrame(patch) { Object.assign(S.frame, patch); frameSig = ''; requestRender(); renderDock(); }
+
 // ---------------- export ----------------
 function exportScale(limit = 8192) {
   const max = Math.min(R.maxSize, limit);
@@ -1731,7 +1748,10 @@ async function renderEditedPhotoNow(readCanvas, limit) {
       ER.setTexture(Math.max(tex.w, tex.h) > tmax ? downscale(tex.src, tex.w, tex.h, tmax) : tex.src, tex.w, tex.h, tex.levels);
     }
     ER.render(settings, w, h);
-    return await readCanvas(c);
+    if (S.frame.type === 'none') return await readCanvas(c);
+    const fc = own(document.createElement('canvas')); fc.width = w; fc.height = h;
+    const fx = fc.getContext('2d'); fx.drawImage(c, 0, 0); fx.drawImage(own(renderFrame(S.frame, w, h)), 0, 0);
+    return await readCanvas(fc);
   } finally {
     ER.gl.getExtension('WEBGL_lose_context')?.loseContext();
     for (const t of temp) t.width = t.height = 0;
@@ -2082,7 +2102,9 @@ const EDIT_PROPS = [
   { id: 'zoom', label: 'Zoom', type: 'range' }, { id: 'anchor', label: 'Position', type: 'anchor' },
 ];
 function customProps() {
-  if (app.dataset.tab === 'edit') return EDIT_PROPS;
+  if (app.dataset.tab === 'edit') return [...EDIT_PROPS,
+    ...(S.frame.type === 'film' ? [{ id: 'fedge', key: 'edge', frame: true, label: 'Edge print', type: 'toggle' }] : []),
+    ...(S.frame.type === 'instant' ? [{ id: 'fcap', key: 'caption', frame: true, label: 'Caption', type: 'text', placeholder: 'Written on the print' }] : [])];
   const l = editLayer(); if (!l) return [];
   const def = styleDef(l.key);
   return [
@@ -2094,11 +2116,11 @@ function customProps() {
   ];
 }
 function customValue(p) {
-  if (app.dataset.tab === 'edit') return null;
+  if (app.dataset.tab === 'edit') return p.frame ? S.frame[p.key] : null;
   return styleOpts[styleEdit][p.id];
 }
 function customSet(p, v, rebuild) {
-  if (app.dataset.tab === 'edit') { syncEditUI(); editSoon(0); return; }
+  if (app.dataset.tab === 'edit') { if (p.frame) { S.frame[p.key] = v; frameSig = ''; requestRender(); return; } syncEditUI(); editSoon(0); return; }
   const o = styleOpts[styleEdit]; o[p.id] = v; if (p.sets?.[v]) Object.assign(o, p.sets[v]);
   rebuildStyle(styleEdit, p.type === 'text' ? 450 : 0);
   if (rebuild) { renderStyleControls(); syncCustomHud(true); }
@@ -2154,6 +2176,12 @@ function renderDock() {
     act('rot', S.edit.rot ? `Rotate ${S.edit.rot}°` : 'Rotate', false, () => { S.edit.rot = (S.edit.rot + 90) % 360; });
     act('flip', 'Flip', S.edit.flip, () => { S.edit.flip = !S.edit.flip; });
     act('reset', 'Reset', false, () => resetEditState());
+    const sep = document.createElement('div'); sep.className = 'rail-sep'; sep.textContent = 'Frame'; list.appendChild(sep);
+    for (const [v, label] of FRAMES) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'rail-item edit-tool' + (S.frame.type === v ? ' on' : '');
+      b.innerHTML = `<span class="rt-thumb"><span class="frame-thumb ft-${v}"></span></span><span class="rt-label"></span>`;
+      b.querySelector('.rt-label').textContent = label; b.onclick = () => setFrame({ type: v }); list.appendChild(b);
+    }
   }
   syncHud();
 }

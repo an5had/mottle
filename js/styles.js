@@ -4,12 +4,55 @@
 
 // Controls stay few and plain: a couple of sliders, one colour choice, one switch.
 export const STYLES = [
+  { key: 'cyber', label: 'Cybercore', mode: 'normal', opacity: 1,
+    blurb: 'Y2K retro-futurism: icy blue grade, blooming highlights, a chrome title, sparkles and glowing interface lines.',
+    controls: [
+      { id: 'tint', label: 'Colour', type: 'chips', def: 'ice', options: [['ice', 'Ice blue'], ['uv', 'Ultraviolet'], ['chrome', 'Chrome'], ['acid', 'Acid']] },
+      { id: 'glow', label: 'Glow', type: 'range', def: 55 },
+      { id: 'title', label: 'Title', type: 'text', def: '', placeholder: 'CYBER' },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['title', 'Chrome title'], ['stars', 'Sparkles'], ['orbit', 'Orbit rings'], ['ui', 'Interface'], ['eq', 'Equaliser'],
+        ['glow', 'Bloom'], ['aberr', 'Colour split'], ['scan', 'Scanlines'], ['grain', 'Grain']] },
+    ] },
+  { key: 'retro', label: 'Retro', mode: 'normal', opacity: 1,
+    blurb: 'Pop-culture camera looks: VHS tape, Y2K digicam, disposable flash, glitch, 3D glasses, pixel dither and film strip.',
+    controls: [
+      { id: 'type', label: 'Type', type: 'chips', def: 'vhs', options: [['vhs', 'VHS'], ['digicam', 'Digicam'], ['disposable', 'Disposable'], ['glitch', 'Glitch'], ['anaglyph', '3D']] },
+      { id: 'amount', label: 'Amount', type: 'range', def: 50 },
+      { id: 'stamp', label: 'Date stamp', type: 'toggle', def: true },
+    ] },
+  { key: 'comic', label: 'Comic', mode: 'normal', opacity: 1,
+    blurb: 'Pop-art comic panel: flat colours, Ben-Day dots, ink outlines, a caption box and a sound-effect burst.',
+    controls: [
+      { id: 'look', label: 'Look', type: 'chips', def: 'auto', options: [['auto', 'Shuffle'], ['pop', 'Pop'], ['vintage', 'Vintage'], ['noir', 'Noir'], ['duotone', 'Duotone']] },
+      { id: 'layout', label: 'Panels', type: 'chips', def: 'auto', options: [['auto', 'Shuffle'], ['single', 'Single'], ['split', 'Split'], ['strip', 'Strip'], ['grid', 'Grid']] },
+      { id: 'amount', label: 'Dots & ink', type: 'range', def: 50 },
+      { id: 'speech', label: 'Speech', type: 'text', def: '', placeholder: 'What they say' },
+      { id: 'word', label: 'Burst', type: 'chips', def: 'auto', options: [['auto', 'Random'], ['POW!', 'POW!'], ['ZAP!', 'ZAP!'], ['WHAM!', 'WHAM!'], ['BOOM!', 'BOOM!'], ['KAPOW!', 'KAPOW!']] },
+      { id: 'caption', label: 'Caption', type: 'text', def: '', placeholder: 'MEANWHILE…' },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['dots', 'Dots'], ['ink', 'Ink lines'], ['caption', 'Caption box'], ['burst', 'Burst'], ['bubble', 'Speech bubble']] },
+    ] },
+  { key: 'dither', label: 'Dither', mode: 'normal', opacity: 1,
+    blurb: 'Ordered-dither pixels in a small palette, like early computer and handheld screens.',
+    controls: [
+      { id: 'palette', label: 'Colours', type: 'chips', def: 'mono', options: [['mono', 'Mono'], ['pocket', 'Pocket'], ['amber', 'Amber'], ['cga', 'Neon']] },
+      { id: 'size', label: 'Pixel size', type: 'range', def: 45 },
+      { id: 'amount', label: 'Contrast', type: 'range', def: 50 },
+    ] },
   { key: 'hyperbloom', label: 'Hyperbloom', mode: 'screen', opacity: 0.85,
     blurb: 'Your photo’s own colours pushed into a hazy, vivid bloom.',
     controls: [
       { id: 'bloom', label: 'Bloom', type: 'range', def: 60 },
       { id: 'soft', label: 'Softness', type: 'range', def: 50 },
       { id: 'palette', label: 'Colour', type: 'chips', def: 'photo', options: [['photo', 'Photo'], ['candy', 'Candy'], ['acid', 'Acid'], ['dusk', 'Dusk']] },
+    ] },
+  { key: 'blotch', label: 'Blotch', mode: 'multiply', opacity: 0.9,
+    blurb: 'Wet ink bleeding into the paper, pooling in the shadows.',
+    controls: [
+      { id: 'type', label: 'Type', type: 'chips', def: 'ink', options: [['ink', 'Ink'], ['splatter', 'Splatter'], ['water', 'Watercolour'], ['rings', 'Rings'], ['drips', 'Drips']] },
+      { id: 'amount', label: 'Amount', type: 'range', def: 50 },
+      { id: 'bleed', label: 'Bleed', type: 'range', def: 50 },
+      { id: 'ink', label: 'Ink', type: 'chips', def: 'photo', options: [['photo', 'Photo'], ['black', 'Black'], ['blue', 'Blue'], ['red', 'Red'], ['green', 'Green']] },
+      { id: 'letters', label: 'Letterforms', type: 'toggle', def: true },
     ] },
   { key: 'micro', label: 'Micrographics', mode: 'normal', opacity: 0.9,
     blurb: 'Hairline grids, title lockups, tiny icons and technical labels, kept off your subject.',
@@ -22,53 +65,6 @@ export const STYLES = [
         ['title', 'Title bar'], ['studio', '© Mark'], ['caution', 'Caution plate'], ['sector', 'Sector tag'], ['pill', 'Pill tag'], ['symbols', 'Symbols'],
         ['spec', 'Spec block'], ['notes', 'Notes'], ['swatches', 'Swatches'], ['icons', 'Icons']],
         byLook: { hud: [['reticle', 'Reticle'], ['dims', 'Dimensions']], label: [['barcode', 'Barcode']] } },
-    ] },
-  { key: 'blotch', label: 'Blotch', mode: 'multiply', opacity: 0.9,
-    blurb: 'Wet ink bleeding into the paper, pooling in the shadows.',
-    controls: [
-      { id: 'type', label: 'Type', type: 'chips', def: 'ink', options: [['ink', 'Ink'], ['splatter', 'Splatter'], ['water', 'Watercolour'], ['rings', 'Rings'], ['drips', 'Drips']] },
-      { id: 'amount', label: 'Amount', type: 'range', def: 50 },
-      { id: 'bleed', label: 'Bleed', type: 'range', def: 50 },
-      { id: 'ink', label: 'Ink', type: 'chips', def: 'photo', options: [['photo', 'Photo'], ['black', 'Black'], ['blue', 'Blue'], ['red', 'Red'], ['green', 'Green']] },
-      { id: 'letters', label: 'Letterforms', type: 'toggle', def: true },
-    ] },
-  { key: 'retro', label: 'Retro', mode: 'normal', opacity: 1,
-    blurb: 'Pop-culture camera looks: VHS tape, Y2K digicam, disposable flash, glitch, 3D glasses, pixel dither and film strip.',
-    controls: [
-      { id: 'type', label: 'Type', type: 'chips', def: 'vhs', options: [['vhs', 'VHS'], ['digicam', 'Digicam'], ['disposable', 'Disposable'], ['glitch', 'Glitch'], ['anaglyph', '3D']] },
-      { id: 'amount', label: 'Amount', type: 'range', def: 50 },
-      { id: 'stamp', label: 'Date stamp', type: 'toggle', def: true },
-    ] },
-  { key: 'comic', label: 'Comic', mode: 'normal', opacity: 1,
-    blurb: 'Pop-art comic panel: flat colours, Ben-Day dots, ink outlines, a caption box and a sound-effect burst.',
-    controls: [
-      { id: 'amount', label: 'Dots & ink', type: 'range', def: 50 },
-      { id: 'word', label: 'Burst', type: 'chips', def: 'auto', options: [['auto', 'Random'], ['POW!', 'POW!'], ['ZAP!', 'ZAP!'], ['WHAM!', 'WHAM!'], ['BOOM!', 'BOOM!'], ['KAPOW!', 'KAPOW!']] },
-      { id: 'caption', label: 'Caption', type: 'text', def: '', placeholder: 'MEANWHILE…' },
-      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['dots', 'Dots'], ['ink', 'Ink lines'], ['caption', 'Caption box'], ['burst', 'Burst']] },
-    ] },
-  { key: 'dither', label: 'Dither', mode: 'normal', opacity: 1,
-    blurb: 'Ordered-dither pixels in a small palette, like early computer and handheld screens.',
-    controls: [
-      { id: 'palette', label: 'Colours', type: 'chips', def: 'mono', options: [['mono', 'Mono'], ['pocket', 'Pocket'], ['amber', 'Amber'], ['cga', 'Neon']] },
-      { id: 'size', label: 'Pixel size', type: 'range', def: 45 },
-      { id: 'amount', label: 'Contrast', type: 'range', def: 50 },
-    ] },
-  { key: 'frame', label: 'Frame', mode: 'normal', opacity: 1,
-    blurb: 'A border around the finished picture: a 35 mm film strip or an instant print.',
-    controls: [
-      { id: 'type', label: 'Type', type: 'chips', def: 'film', options: [['film', 'Film strip'], ['instant', 'Instant print']] },
-      { id: 'edge', label: 'Edge print', type: 'toggle', def: true },
-      { id: 'caption', label: 'Caption', type: 'text', def: '', placeholder: 'Written on the instant print' },
-    ] },
-  { key: 'cyber', label: 'Cybercore', mode: 'normal', opacity: 1,
-    blurb: 'Y2K retro-futurism: icy blue grade, blooming highlights, a chrome title, sparkles and glowing interface lines.',
-    controls: [
-      { id: 'tint', label: 'Colour', type: 'chips', def: 'ice', options: [['ice', 'Ice blue'], ['uv', 'Ultraviolet'], ['chrome', 'Chrome'], ['acid', 'Acid']] },
-      { id: 'glow', label: 'Glow', type: 'range', def: 55 },
-      { id: 'title', label: 'Title', type: 'text', def: '', placeholder: 'CYBER' },
-      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['title', 'Chrome title'], ['stars', 'Sparkles'], ['orbit', 'Orbit rings'], ['ui', 'Interface'], ['eq', 'Equaliser'],
-        ['glow', 'Bloom'], ['aberr', 'Colour split'], ['scan', 'Scanlines'], ['grain', 'Grain']] },
     ] },
   { key: 'vision', label: 'Computer Vision', mode: 'normal', opacity: 1,
     blurb: 'Finds people and objects on this device and frames them like detection software.',
@@ -1349,11 +1345,112 @@ function cyber({ src, srcW, srcH, W, H, rand, thumb, o, A, name }) {
 }
 
 // ---------------- 7. Dither and Frame ----------------
-function comic(args) { return retro({ ...args, o: { ...args.o, type: 'comic' } }); }
+const COMIC_DUO = [[[22, 30, 110], [255, 92, 140]], [[140, 12, 30], [255, 210, 60]], [[12, 58, 70], [110, 232, 205]], [[44, 20, 92], [255, 168, 60]]];
+const SPEECH = ['WAIT… WHAT?!', 'I KNEW IT!', 'HERE WE GO!', 'NOT AGAIN…', 'THIS IS IT.', 'LOOK!', 'SO IT BEGINS.'];
+function comic({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
+  const pick = a => a[rand() * a.length | 0];
+  // every random choice is made first, so switching an element off never rearranges the rest
+  const look = !o.look || o.look === 'auto' ? pick(['pop', 'pop', 'vintage', 'noir', 'duotone']) : o.look;
+  const layout = !o.layout || o.layout === 'auto' ? pick(['single', 'single', 'split', 'strip', 'grid']) : o.layout;
+  const duo = pick(COMIC_DUO), capSpot = pick(['tl', 'tr', 'bl']), word = o.word && o.word !== 'auto' ? o.word : pick(['POW!', 'ZAP!', 'WHAM!', 'BOOM!', 'KAPOW!']);
+  const line = (o.speech || '').trim() || pick(SPEECH), bubbleSide = rand() < 0.5 ? -1 : 1, burstCorner = rand() * 4 | 0, zooms = [0.42 + rand() * 0.2, 0.3 + rand() * 0.2, 0.55 + rand() * 0.2], shifts = [0, (rand() - 0.5) * 0.5, (rand() - 0.5) * 0.5];
+  const amt = o.amount / 100, sw = srcW || src.width, sh = srcH || src.height, u = Math.min(W, H) / 100;
+  const k = Math.min(1, (thumb ? 256 : 900) / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
+  const wc = canvas(w, h), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high'; wx.drawImage(src, 0, 0, sw, sh, 0, 0, w, h);
+  const img = wx.getImageData(0, 0, w, h), d = img.data, s0 = new Uint8ClampedArray(d);
+  const L = p => s0[p] * 0.299 + s0[p + 1] * 0.587 + s0[p + 2] * 0.114, q = v => Math.round(clamp(v / 255) * 3) / 3 * 255;
+  const paper = look === 'vintage' ? [238, 224, 192] : [250, 248, 240];
+  for (let i = 0; i < w * h; i++) {
+    const p = i * 4, l = L(p), t = l / 255;
+    let r, g, b;
+    if (look === 'noir') { r = g = b = t > 0.48 ? 240 : t > 0.2 ? 150 : 14; }
+    else if (look === 'duotone') { const c0 = t < 0.38 ? duo[0] : t < 0.7 ? duo[1] : paper; [r, g, b] = c0; }
+    else {
+      const sat = look === 'vintage' ? 1.25 : 1.6;
+      r = q(l + (s0[p] - l) * sat); g = q(l + (s0[p + 1] - l) * sat); b = q(l + (s0[p + 2] - l) * sat);
+      if (look === 'vintage') { r = r * 0.72 + paper[0] * 0.28 + 4; g = g * 0.72 + paper[1] * 0.28; b = b * 0.72 + paper[2] * 0.28 - 8; if (t < 0.2) { r = 46; g = 34; b = 34; } }
+    }
+    d[p] = r; d[p + 1] = g; d[p + 2] = b;
+  }
+  wx.putImageData(img, 0, 0);
+  // the artwork at full size: flat colour, then dots (or hatching for noir), then ink
+  const art = canvas(W, H), x = art.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(wc, 0, 0, W, H);
+  const gs = Math.max(3, u * (1.5 - amt * 0.7));
+  if (on(o, 'dots')) for (let yy = gs / 2, row = 0; yy < H; yy += gs, row++) for (let xx = (row % 2) * gs / 2 + gs / 2; xx < W; xx += gs) {
+    const p = (Math.min(h - 1, yy / H * h | 0) * w + Math.min(w - 1, xx / W * w | 0)) * 4, l = L(p) / 255;
+    if (l > 0.9 || l < 0.1) continue;
+    const r0 = gs * 0.5 * clamp((0.92 - l) * 1.3); if (r0 < 0.5) continue;
+    const dk = look === 'vintage' ? 0.55 : 0.45;
+    x.fillStyle = `rgb(${d[p] * dk | 0},${d[p + 1] * dk | 0},${d[p + 2] * dk | 0})`;
+    if (look === 'noir') { x.strokeStyle = x.fillStyle; x.lineWidth = r0 * 0.7; x.beginPath(); x.moveTo(xx - gs * 0.45, yy + gs * 0.45); x.lineTo(xx + gs * 0.45, yy - gs * 0.45); x.stroke(); }
+    else { x.beginPath(); x.arc(xx, yy, r0, 0, 6.29); x.fill(); }
+  }
+  if (on(o, 'ink')) {
+    const e = canvas(w, h), ex = e.getContext('2d'), ei = ex.createImageData(w, h), ed = ei.data, thr = 55 - amt * 25;
+    for (let yy = 1; yy < h - 1; yy++) for (let xx = 1; xx < w - 1; xx++) {
+      const p = (yy * w + xx) * 4, gm = Math.hypot(L(p + 4) - L(p - 4), L(p + w * 4) - L(p - w * 4));
+      if (gm > thr) { ed[p] = ed[p + 1] = ed[p + 2] = look === 'vintage' ? 40 : 10; ed[p + 3] = Math.min(255, (gm - thr) * 6); }
+    }
+    ex.putImageData(ei, 0, 0); x.drawImage(e, 0, 0, W, H); x.drawImage(e, u * 0.08, u * 0.08, W, H);
+  }
+  // panels: each one a different crop of the artwork, inside a gutter and a black keyline
+  const subj = A?.regions?.[0] || { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.8 }, scx = (subj.x0 + subj.x1) / 2, scy = (subj.y0 + subj.y1) / 2;
+  const g = u * 2, land = W >= H;
+  let panels;
+  if (layout === 'split') panels = land ? [[g, g, W / 2 - g * 1.5, H - g * 2], [W / 2 + g * 0.5, g, W / 2 - g * 1.5, H - g * 2]] : [[g, g, W - g * 2, H / 2 - g * 1.5], [g, H / 2 + g * 0.5, W - g * 2, H / 2 - g * 1.5]];
+  else if (layout === 'strip') panels = [0, 1, 2].map(i => land ? [g + i * (W - g) / 3, g, (W - g) / 3 - g, H - g * 2] : [g, g + i * (H - g) / 3, W - g * 2, (H - g) / 3 - g]);
+  else if (layout === 'grid') panels = [[g, g, W - g * 2, H * 0.5 - g * 1.5], [g, H * 0.5 + g * 0.5, W / 2 - g * 1.5, H * 0.5 - g * 1.5], [W / 2 + g * 0.5, H * 0.5 + g * 0.5, W / 2 - g * 1.5, H * 0.5 - g * 1.5]];
+  else panels = [[0, 0, W, H]];
+  const out = canvas(W, H), c = out.getContext('2d');
+  if (panels.length === 1) c.drawImage(art, 0, 0);
+  else {
+    c.fillStyle = look === 'vintage' ? '#efe2c2' : '#fbfaf6'; c.fillRect(0, 0, W, H);
+    panels.forEach(([px, py, pw, ph], i) => {
+      const z = i === 0 ? 1 : zooms[i % 3], bx = { x0: clamp(scx + shifts[i % 3] - z / 2, 0, 1 - z), y0: clamp(scy + shifts[(i + 1) % 3] * 0.5 - z / 2, 0, 1 - z) };
+      drawCrop(c, art, W, H, i === 0 ? { x0: 0, y0: 0, x1: 1, y1: 1 } : { x0: bx.x0, y0: bx.y0, x1: bx.x0 + z, y1: bx.y0 + z }, px, py, pw, ph, false);
+      c.strokeStyle = '#111'; c.lineWidth = u * 0.5; c.strokeRect(px, py, pw, ph);
+    });
+  }
+  const [p0x, p0y, p0w, p0h] = panels[0];
+  if (on(o, 'bubble')) {             // a speech bubble pointing at the subject's head, in the first panel
+    const hx = p0x + scx * p0w, hy = p0y + subj.y0 * p0h;
+    c.font = `800 ${u * 2.6}px ${SANS}`; const tw = Math.min(c.measureText(line).width, p0w * 0.5), rx = tw / 2 + u * 3, ry = u * 4.2;
+    const bx = clamp(hx + bubbleSide * (rx + u * 4), p0x + rx + u, p0x + p0w - rx - u), by = clamp(hy - ry - u * 6, p0y + ry + u, p0y + p0h - ry - u);
+    c.fillStyle = '#ffffff'; c.strokeStyle = '#111'; c.lineWidth = u * 0.4;
+    c.beginPath(); c.moveTo(bx - rx * 0.2, by + ry * 0.7); c.lineTo(hx, hy - u); c.lineTo(bx + rx * 0.15, by + ry * 0.8); c.closePath(); c.fill(); c.stroke();
+    c.beginPath(); c.ellipse(bx, by, rx, ry, 0, 0, 6.29); c.fill(); c.stroke();
+    c.fillStyle = '#111'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(line, bx, by, rx * 1.7); c.textAlign = 'left';
+  }
+  if (on(o, 'caption')) {
+    const cap = ((o.caption || '').trim() || 'MEANWHILE…').toUpperCase().slice(0, 40);
+    c.font = `italic 800 ${u * 3}px ${SANS}`; const tw = c.measureText(cap).width + u * 3, th = u * 5;
+    const cx0 = capSpot === 'tr' ? p0x + p0w - tw - u : p0x + u, cy0 = capSpot === 'bl' ? p0y + p0h - th - u : p0y + u;
+    c.fillStyle = look === 'noir' ? '#f2f2f2' : '#ffe14a'; c.strokeStyle = '#111'; c.lineWidth = u * 0.4; c.fillRect(cx0, cy0, tw, th); c.strokeRect(cx0, cy0, tw, th);
+    c.fillStyle = '#111'; c.textBaseline = 'middle'; c.fillText(cap, cx0 + u * 1.5, cy0 + th / 2);
+  }
+  if (on(o, 'burst')) {
+    const pn = panels[panels.length - 1], R = u * (panels.length > 1 ? 8 : 10);
+    const bx = pn[0] + (burstCorner % 2 ? pn[2] - R * 1.5 : R * 1.5), by = pn[1] + (burstCorner > 1 ? R * 1.3 : pn[3] - R * 1.3);
+    c.beginPath();
+    for (let k2 = 0; k2 < 24; k2++) { const a = k2 / 24 * 6.283, rr = k2 % 2 ? R * 0.62 : R * (0.95 + ((k2 * 7919) % 13) / 60); c.lineTo(bx + Math.cos(a) * rr * 1.3, by + Math.sin(a) * rr); }
+    c.closePath(); c.fillStyle = look === 'noir' ? '#111' : look === 'duotone' ? `rgb(${duo[1]})` : '#ff3b2f'; c.fill(); c.strokeStyle = '#111'; c.lineWidth = u * 0.5; c.stroke();
+    c.font = `italic 900 ${R * 0.46}px ${SANS}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = look === 'noir' ? '#ffffff' : '#ffe14a'; c.lineWidth = R * 0.07; c.lineJoin = 'round';
+    c.strokeText(word, bx, by); c.fillText(word, bx, by); c.textAlign = 'left';
+  }
+  return out;
+}
 function dither(args) { return retro({ ...args, o: { ...args.o, type: 'dither' } }); }
 // drawn over everything else: only the border is painted, the picture shows through the middle
+export const FRAMES = [['none', 'No frame'], ['film', 'Film strip'], ['instant', 'Instant print'], ['gallery', 'Gallery mat'], ['black', 'Black border']];
+export const renderFrame = (o, W, H) => frame({ W, H, rand: rng(7), o });
 function frame({ W, H, rand, o }) {
   const out = canvas(W, H), x = out.getContext('2d'), u = Math.min(W, H) / 100;
+  if (o.type === 'gallery' || o.type === 'black') {   // a plain mat with a fine keyline, or a solid black border
+    const b = u * (o.type === 'gallery' ? 6 : 3.5);
+    x.fillStyle = o.type === 'gallery' ? '#f6f4ef' : '#0b0b0c'; x.beginPath(); x.rect(0, 0, W, H); x.rect(b, b, W - b * 2, H - b * 2); x.fill('evenodd');
+    if (o.type === 'gallery') { x.strokeStyle = 'rgba(0,0,0,.35)'; x.lineWidth = Math.max(1, u * 0.12); x.strokeRect(b - u * 0.9, b - u * 0.9, W - b * 2 + u * 1.8, H - b * 2 + u * 1.8); }
+    return out;
+  }
   if (o.type === 'instant') {
     const sd = u * 5, top = u * 5, bot = u * 19;
     x.fillStyle = '#f3f0e8'; x.beginPath(); x.rect(0, 0, W, H); x.rect(sd, top, W - sd * 2, H - top - bot); x.fill('evenodd');
@@ -1378,7 +1475,7 @@ function frame({ W, H, rand, o }) {
   return out;
 }
 
-const GEN = { hyperbloom, micro: micrographics, blotch, vision, retro, cyber, dither, frame, comic };
+const GEN = { hyperbloom, micro: micrographics, blotch, vision, retro, cyber, dither, comic };
 // photo: a canvas of the photo (≤ ~1024). src: the full-resolution source (Computer Vision draws from it).
 // W, H: output size, same aspect as the photo.
 export async function renderStyle(key, { photo, src, srcW, srcH, W, H, seed = 1, opts, name, thumb = false, analysis, detections }) {

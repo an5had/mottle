@@ -1497,3 +1497,14 @@ html.standalone .layout-workspace { position: absolute; height: 100lvh; }
 /* element switches: several can be on at once */
 .parts-chips { flex-wrap: wrap; }
 .parts-chips button:not(.on) { opacity: .5; text-decoration: line-through; }
+
+/* frame: a finishing border over the preview; its picker sits in the Edit rail */
+.canvas-wrap { position: relative; }
+.frame-overlay { position: absolute; left: 50%; top: 50%; translate: -50% -50%; pointer-events: none; border-radius: 6px; }
+.rail-sep { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted, #8b8780); text-align: center; padding: 10px 0 2px; }
+.frame-thumb { display: block; width: 26px; height: 20px; border-radius: 2px; background: #6d8fb0; box-sizing: border-box; }
+.ft-none { background: #3a3a3d; border: 1px dashed #77736c; }
+.ft-film { border-top: 4px dotted #111; border-bottom: 4px dotted #111; box-shadow: 0 0 0 2px #111; }
+.ft-instant { border: 3px solid #f3f0e8; border-bottom-width: 8px; }
+.ft-gallery { border: 4px solid #f6f4ef; outline: 1px solid #999; outline-offset: -5px; }
+.ft-black { border: 3px solid #0b0b0c; box-shadow: 0 0 0 1px #555; }
