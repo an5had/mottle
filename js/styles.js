@@ -35,9 +35,17 @@ export const STYLES = [
   { key: 'retro', label: 'Retro', mode: 'normal', opacity: 1,
     blurb: 'Pop-culture camera looks: VHS tape, Y2K digicam, disposable flash, glitch, 3D glasses, pixel dither and film strip.',
     controls: [
-      { id: 'type', label: 'Type', type: 'chips', def: 'vhs', options: [['vhs', 'VHS'], ['digicam', 'Digicam'], ['disposable', 'Disposable'], ['glitch', 'Glitch'], ['anaglyph', '3D'], ['comic', 'Comic']] },
+      { id: 'type', label: 'Type', type: 'chips', def: 'vhs', options: [['vhs', 'VHS'], ['digicam', 'Digicam'], ['disposable', 'Disposable'], ['glitch', 'Glitch'], ['anaglyph', '3D']] },
       { id: 'amount', label: 'Amount', type: 'range', def: 50 },
       { id: 'stamp', label: 'Date stamp', type: 'toggle', def: true },
+    ] },
+  { key: 'comic', label: 'Comic', mode: 'normal', opacity: 1,
+    blurb: 'Pop-art comic panel: flat colours, Ben-Day dots, ink outlines, a caption box and a sound-effect burst.',
+    controls: [
+      { id: 'amount', label: 'Dots & ink', type: 'range', def: 50 },
+      { id: 'word', label: 'Burst', type: 'chips', def: 'auto', options: [['auto', 'Random'], ['POW!', 'POW!'], ['ZAP!', 'ZAP!'], ['WHAM!', 'WHAM!'], ['BOOM!', 'BOOM!'], ['KAPOW!', 'KAPOW!']] },
+      { id: 'caption', label: 'Caption', type: 'text', def: '', placeholder: 'MEANWHILE…' },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['dots', 'Dots'], ['ink', 'Ink lines'], ['caption', 'Caption box'], ['burst', 'Burst']] },
     ] },
   { key: 'dither', label: 'Dither', mode: 'normal', opacity: 1,
     blurb: 'Ordered-dither pixels in a small palette, like early computer and handheld screens.',
@@ -1191,7 +1199,7 @@ function retro({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
   if (type === 'comic') {
     // Ben-Day dots: a darker dot of each area's own colour, bigger in the shadows, none in pure light or dark
     const gs = Math.max(3, u * (1.5 - amt * 0.7));
-    for (let yy = gs / 2, row = 0; yy < H; yy += gs, row++) for (let xx = (row % 2) * gs / 2 + gs / 2; xx < W; xx += gs) {
+    if (on(o, 'dots')) for (let yy = gs / 2, row = 0; yy < H; yy += gs, row++) for (let xx = (row % 2) * gs / 2 + gs / 2; xx < W; xx += gs) {
       const p = (Math.min(h - 1, yy / H * h | 0) * w + Math.min(w - 1, xx / W * w | 0)) * 4, l = L(p) / 255;
       if (l > 0.9 || l < 0.1) continue;
       const r0 = gs * 0.5 * clamp((0.92 - l) * 1.3); if (r0 < 0.5) continue;
@@ -1203,14 +1211,16 @@ function retro({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
       const p = (yy * w + xx) * 4, gm = Math.hypot(L(p + 4) - L(p - 4), L(p + w * 4) - L(p - w * 4));
       if (gm > thr) ed[p + 3] = Math.min(255, (gm - thr) * 6);
     }
-    ex.putImageData(ei, 0, 0); x.drawImage(e, 0, 0, W, H); x.drawImage(e, u * 0.08, u * 0.08, W, H);
-    if (!o.stamp) return out;
+    ex.putImageData(ei, 0, 0); if (on(o, 'ink')) { x.drawImage(e, 0, 0, W, H); x.drawImage(e, u * 0.08, u * 0.08, W, H); }
     // a caption box and a sound-effect burst in the quietest bottom corner
-    const cap = 'MEANWHILE…'; x.font = `italic 800 ${u * 3.2}px ${SANS}`;
-    const tw = x.measureText(cap).width; x.fillStyle = '#ffe14a'; x.strokeStyle = '#111'; x.lineWidth = u * 0.4;
-    x.fillRect(u * 3, u * 3, tw + u * 3, u * 5.4); x.strokeRect(u * 3, u * 3, tw + u * 3, u * 5.4);
-    x.fillStyle = '#111'; x.textBaseline = 'middle'; x.fillText(cap, u * 4.5, u * 5.7);
-    const words = ['POW!', 'ZAP!', 'WHAM!', 'BOOM!', 'KAPOW!'], word = words[rand() * words.length | 0], R = u * 10;
+    const cap = ((o.caption || '').trim() || 'MEANWHILE…').toUpperCase().slice(0, 40); x.font = `italic 800 ${u * 3.2}px ${SANS}`;
+    const tw = x.measureText(cap).width; x.strokeStyle = '#111'; x.lineWidth = u * 0.4;
+    if (on(o, 'caption')) {
+      x.fillStyle = '#ffe14a'; x.fillRect(u * 3, u * 3, tw + u * 3, u * 5.4); x.strokeRect(u * 3, u * 3, tw + u * 3, u * 5.4);
+      x.fillStyle = '#111'; x.textBaseline = 'middle'; x.fillText(cap, u * 4.5, u * 5.7);
+    }
+    if (!on(o, 'burst')) return out;
+    const words = ['POW!', 'ZAP!', 'WHAM!', 'BOOM!', 'KAPOW!'], pickW = words[rand() * words.length | 0], word = o.word && o.word !== 'auto' ? o.word : pickW, R = u * 10;
     const left = A ? salAt(A, 0.15, 0.85) < salAt(A, 0.85, 0.85) : false, bx = left ? u * 17 : W - u * 17, by = H - u * 14;
     x.beginPath();
     for (let k = 0; k < 24; k++) { const a = k / 24 * 6.283, rr = k % 2 ? R * 0.62 : R * (0.95 + rand() * 0.2); x.lineTo(bx + Math.cos(a) * rr * 1.3, by + Math.sin(a) * rr); }
@@ -1339,6 +1349,7 @@ function cyber({ src, srcW, srcH, W, H, rand, thumb, o, A, name }) {
 }
 
 // ---------------- 7. Dither and Frame ----------------
+function comic(args) { return retro({ ...args, o: { ...args.o, type: 'comic' } }); }
 function dither(args) { return retro({ ...args, o: { ...args.o, type: 'dither' } }); }
 // drawn over everything else: only the border is painted, the picture shows through the middle
 function frame({ W, H, rand, o }) {
@@ -1367,7 +1378,7 @@ function frame({ W, H, rand, o }) {
   return out;
 }
 
-const GEN = { hyperbloom, micro: micrographics, blotch, vision, retro, cyber, dither, frame };
+const GEN = { hyperbloom, micro: micrographics, blotch, vision, retro, cyber, dither, frame, comic };
 // photo: a canvas of the photo (≤ ~1024). src: the full-resolution source (Computer Vision draws from it).
 // W, H: output size, same aspect as the photo.
 export async function renderStyle(key, { photo, src, srcW, srcH, W, H, seed = 1, opts, name, thumb = false, analysis, detections }) {
