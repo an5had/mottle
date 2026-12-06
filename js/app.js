@@ -434,7 +434,7 @@ async function selectPreset(p) {
 // flattened over the photo into one canvas, which the renderer mixes in under the texture.
 S.styles = {};
 S.styleComp = null;
-const STACK = ['retro', 'cyber', 'vision', 'hyperbloom', 'blotch', 'micro'];            // bottom to top
+const STACK = ['retro', 'dither', 'cyber', 'vision', 'hyperbloom', 'blotch', 'micro', 'frame'];   // full-frame looks first, the frame last            // bottom to top
 const activeStyles = () => STACK.filter(k => S.styles[k]).map(k => S.styles[k]);
 let styleEdit = null, stackHint = false;
 const inactiveStyles = new Map();

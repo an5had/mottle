@@ -35,10 +35,23 @@ export const STYLES = [
   { key: 'retro', label: 'Retro', mode: 'normal', opacity: 1,
     blurb: 'Pop-culture camera looks: VHS tape, Y2K digicam, disposable flash, glitch, 3D glasses, pixel dither and film strip.',
     controls: [
-      { id: 'type', label: 'Type', type: 'chips', def: 'vhs', options: [['vhs', 'VHS'], ['digicam', 'Digicam'], ['disposable', 'Disposable'], ['glitch', 'Glitch'], ['anaglyph', '3D'], ['dither', 'Dither'], ['film', 'Film strip'], ['comic', 'Comic']] },
+      { id: 'type', label: 'Type', type: 'chips', def: 'vhs', options: [['vhs', 'VHS'], ['digicam', 'Digicam'], ['disposable', 'Disposable'], ['glitch', 'Glitch'], ['anaglyph', '3D'], ['comic', 'Comic']] },
       { id: 'amount', label: 'Amount', type: 'range', def: 50 },
       { id: 'stamp', label: 'Date stamp', type: 'toggle', def: true },
-      { id: 'palette', label: 'Dither colours', type: 'chips', def: 'mono', options: [['mono', 'Mono'], ['pocket', 'Pocket'], ['amber', 'Amber'], ['cga', 'Neon']] },
+    ] },
+  { key: 'dither', label: 'Dither', mode: 'normal', opacity: 1,
+    blurb: 'Ordered-dither pixels in a small palette, like early computer and handheld screens.',
+    controls: [
+      { id: 'palette', label: 'Colours', type: 'chips', def: 'mono', options: [['mono', 'Mono'], ['pocket', 'Pocket'], ['amber', 'Amber'], ['cga', 'Neon']] },
+      { id: 'size', label: 'Pixel size', type: 'range', def: 45 },
+      { id: 'amount', label: 'Contrast', type: 'range', def: 50 },
+    ] },
+  { key: 'frame', label: 'Frame', mode: 'normal', opacity: 1,
+    blurb: 'A border around the finished picture: a 35 mm film strip or an instant print.',
+    controls: [
+      { id: 'type', label: 'Type', type: 'chips', def: 'film', options: [['film', 'Film strip'], ['instant', 'Instant print']] },
+      { id: 'edge', label: 'Edge print', type: 'toggle', def: true },
+      { id: 'caption', label: 'Caption', type: 'text', def: '', placeholder: 'Written on the instant print' },
     ] },
   { key: 'cyber', label: 'Cybercore', mode: 'normal', opacity: 1,
     blurb: 'Y2K retro-futurism: icy blue grade, blooming highlights, a chrome title, sparkles and glowing interface lines.',
@@ -1084,7 +1097,7 @@ const DITHER = { mono: [[18, 18, 18], [238, 234, 222]], pocket: [[15, 56, 15], [
   amber: [[22, 10, 0], [120, 58, 0], [255, 176, 0]], cga: [[10, 10, 20], [255, 60, 170], [60, 230, 255], [250, 250, 250]] };
 function retro({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
   const type = o.type || 'vhs', amt = o.amount / 100, sw = srcW || src.width, sh = srcH || src.height;
-  const lim = type === 'dither' ? (thumb ? 140 : 420 + amt * 0) : type === 'digicam' || type === 'vhs' ? (thumb ? 200 : 760) : type === 'comic' ? (thumb ? 256 : 900) : (thumb ? 256 : 1400);
+  const lim = type === 'dither' ? (thumb ? 140 : Math.round(900 - (o.size ?? 45) / 100 * 740)) : type === 'digicam' || type === 'vhs' ? (thumb ? 200 : 760) : type === 'comic' ? (thumb ? 256 : 900) : (thumb ? 256 : 1400);
   const k = Math.min(1, lim / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
   const wc = canvas(w, h), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high'; wx.drawImage(src, 0, 0, sw, sh, 0, 0, w, h);
   const img = wx.getImageData(0, 0, w, h), d = img.data, s = new Uint8ClampedArray(d);
@@ -1174,23 +1187,6 @@ function retro({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
   const out = canvas(W, H), x = out.getContext('2d'), u = Math.min(W, H) / 100;
   x.imageSmoothingEnabled = type !== 'dither'; x.imageSmoothingQuality = 'high';
   const now = new Date();
-  if (type === 'film') {
-    const bw = u * 9, side = u * 1.6;
-    x.fillStyle = '#0e0c0a'; x.fillRect(0, 0, W, H);
-    drawCrop(x, wc, w, h, { x0: 0, y0: 0, x1: 1, y1: 1 }, side, bw, W - side * 2, H - bw * 2, false);
-    x.fillStyle = '#d8d0bd';
-    const hw = u * 2.4, hh = u * 3.4, gap = u * 5.6;
-    for (let px = gap / 2; px < W - hw; px += gap) for (const py of [bw * 0.14, H - bw * 0.14 - hh]) { x.beginPath(); x.roundRect(px, py, hw, hh, u * 0.5); x.fill(); }
-    if (o.stamp) {
-      x.fillStyle = '#e8892c'; x.font = `600 ${u * 1.8}px ${MONO}`; x.textBaseline = 'middle';
-      const frame = 1 + (rand() * 34 | 0);
-      for (let px = u * 3, i = 0; px < W - u * 20; px += u * 34, i++) {
-        x.fillText(i % 2 ? `${frame + i}  ▸  ${frame + i}A` : 'ISO 400 · SAFETY FILM', px, bw * 0.78);
-        x.fillText(i % 2 ? 'ISO 400 · SAFETY FILM' : `${frame + i}  ▸  ${frame + i}A`, px, H - bw * 0.78);
-      }
-    }
-    return out;
-  }
   x.drawImage(wc, 0, 0, W, H);
   if (type === 'comic') {
     // Ben-Day dots: a darker dot of each area's own colour, bigger in the shadows, none in pure light or dark
@@ -1342,7 +1338,36 @@ function cyber({ src, srcW, srcH, W, H, rand, thumb, o, A, name }) {
   return out;
 }
 
-const GEN = { hyperbloom, micro: micrographics, blotch, vision, retro, cyber };
+// ---------------- 7. Dither and Frame ----------------
+function dither(args) { return retro({ ...args, o: { ...args.o, type: 'dither' } }); }
+// drawn over everything else: only the border is painted, the picture shows through the middle
+function frame({ W, H, rand, o }) {
+  const out = canvas(W, H), x = out.getContext('2d'), u = Math.min(W, H) / 100;
+  if (o.type === 'instant') {
+    const sd = u * 5, top = u * 5, bot = u * 19;
+    x.fillStyle = '#f3f0e8'; x.beginPath(); x.rect(0, 0, W, H); x.rect(sd, top, W - sd * 2, H - top - bot); x.fill('evenodd');
+    x.strokeStyle = 'rgba(0,0,0,.18)'; x.lineWidth = Math.max(1, u * 0.2); x.strokeRect(sd, top, W - sd * 2, H - top - bot);
+    const cap = (o.caption || '').trim();
+    if (cap) { x.fillStyle = '#2a2a33'; x.font = `italic 500 ${u * 4.2}px ${SERIF}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(cap.slice(0, 40), W / 2, H - bot / 2); }
+    return out;
+  }
+  const bw = u * 9;
+  x.fillStyle = '#0e0c0a'; x.fillRect(0, 0, W, bw); x.fillRect(0, H - bw, W, bw); x.fillRect(0, 0, u * 1.6, H); x.fillRect(W - u * 1.6, 0, u * 1.6, H);
+  x.fillStyle = '#d8d0bd';
+  const hw = u * 2.4, hh = u * 3.4, gap = u * 5.6;
+  for (let px = gap / 2; px < W - hw; px += gap) for (const py of [bw * 0.14, H - bw * 0.14 - hh]) { x.beginPath(); x.roundRect(px, py, hw, hh, u * 0.5); x.fill(); }
+  if (o.edge) {
+    x.fillStyle = '#e8892c'; x.font = `600 ${u * 1.8}px ${MONO}`; x.textBaseline = 'middle';
+    const f0 = 1 + (rand() * 34 | 0);
+    for (let px = u * 3, i = 0; px < W - u * 20; px += u * 34, i++) {
+      x.fillText(i % 2 ? `${f0 + i}  ▸  ${f0 + i}A` : 'ISO 400 · SAFETY FILM', px, bw * 0.78);
+      x.fillText(i % 2 ? 'ISO 400 · SAFETY FILM' : `${f0 + i}  ▸  ${f0 + i}A`, px, H - bw * 0.78);
+    }
+  }
+  return out;
+}
+
+const GEN = { hyperbloom, micro: micrographics, blotch, vision, retro, cyber, dither, frame };
 // photo: a canvas of the photo (≤ ~1024). src: the full-resolution source (Computer Vision draws from it).
 // W, H: output size, same aspect as the photo.
 export async function renderStyle(key, { photo, src, srcW, srcH, W, H, seed = 1, opts, name, thumb = false, analysis, detections }) {
