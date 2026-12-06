@@ -587,10 +587,11 @@ function syncVisionRecheck() {
   for (const button of $$('[data-vision-recheck], [data-action="recheck"]')) button.disabled = busy;
 }
 
-const liveDetections = base => base.detections && base.detections.filter(d => !base.hidden?.has(d.id));
+const liveDetections = base => base.detections && base.detections.filter(d => !base.hidden?.some(h => h.cls === d.cls && inter2(h, d) > 0.5));
+const inter2 = (a, b) => { const i = Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)); return i / Math.min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0)); };
 function removeDetection(id) {
   const base = S.base; if (!base) return;
-  (base.hidden ||= new Set()).add(id);
+  const d = base.detections?.find(d => d.id === id); if (d) (base.hidden ||= []).push(d);
   syncVisionLabelFields(); rebuildStyle('vision', 0);
 }
 function visionBusy(on) {
@@ -610,7 +611,7 @@ function syncVisionLabelFields() {
       host.dataset.fields = signature;
       const hint = document.createElement('p');
       hint.className = 'caption';
-      hint.textContent = fields.length ? 'Leave a name blank to use Auto. × removes a wrong one, Recheck brings them back.' : 'Checking for labels…';
+      hint.textContent = fields.length ? 'Leave a name blank to use Auto. × removes a wrong one. Recheck looks again more carefully.' : 'Checking for labels…';
       host.replaceChildren(hint);
       for (const field of fields) {
         const row = document.createElement('label');
@@ -651,7 +652,7 @@ async function visionDetections(base, recheck = false) {
   if (!detectorReady() && !detectorToast) { detectorToast = true; toast('Loading the on-device detector · one time, about 5 MB'); }
   visionBusy(true);
   // paint the spinner before the heavy work
-  base.detectionTask = new Promise(r => setTimeout(r, 60)).then(() => detectObjects(base.p1024, recheck)).then(detections => {
+  base.detectionTask = new Promise(r => setTimeout(r, 60)).then(() => detectObjects(recheck ? downscale(base.src, base.w, base.h, 1600) : base.p1024, recheck)).then(detections => {
     base.detections = detections;
     base.detectionFailed = false;
     return detections;
@@ -674,11 +675,10 @@ async function recheckVision() {
   base.p1024 ||= downscale(base.src, base.w, base.h, 1024);
   base.analysis ||= analysePhoto(base.p1024);
   const before = JSON.stringify((base.detections || []).map(d => d.cls));
-  base.hidden = null;
   await visionDetections(base, true);
   if (base !== S.base || !S.styles.vision) return;
   rebuildStyle('vision', 0);
-  const n = base.detections.length;
+  const n = liveDetections(base).length;
   if (!base.detectionFailed) toast(JSON.stringify(base.detections.map(d => d.cls)) === before ? `Same ${n} object${n === 1 ? '' : 's'} found` : `Found ${n} object${n === 1 ? '' : 's'}`);
 }
 // render one style for a photo at a given longest side; null if the photo changed meanwhile
