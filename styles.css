@@ -1499,7 +1499,6 @@ html.standalone .layout-workspace { position: absolute; height: 100lvh; }
 .parts-chips button:not(.on) { opacity: .5; text-decoration: line-through; }
 
 /* frame: a finishing border over the preview; its picker sits in the Edit rail */
-.canvas-wrap { position: relative; }
 .frame-overlay { position: absolute; left: 50%; top: 50%; translate: -50% -50%; pointer-events: none; border-radius: 6px; }
 .rail-sep { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted, #8b8780); text-align: center; padding: 10px 0 2px; }
 .frame-thumb { display: block; width: 26px; height: 20px; border-radius: 2px; background: #6d8fb0; box-sizing: border-box; }
