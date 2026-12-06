@@ -1136,9 +1136,22 @@ function syncHudRange() {
   }
 }
 
+// each look shows the controls that shape it
+const LOOK_CONTROLS = {
+  archive: ['paperAmt', 'mottle', 'wear', 'edge'], offset: ['htSize', 'htAngle', 'gain', 'misreg', 'paperAmt'],
+  newsprint: ['htSize', 'htAngle', 'gain', 'rough', 'grit'], letterpress: ['paperAmt', 'mottle', 'wear', 'grit'],
+  screen: ['htSize', 'htAngle', 'rough', 'misreg', 'mottle'], engraving: ['htSize', 'htAngle', 'gain', 'rough'],
+  weathered: ['wear', 'edge', 'grit', 'mottle'],
+};
+const lookControls = () => ['amount', ...(LOOK_CONTROLS[S.look] || (S.distress.htOn ? ['htSize', 'htAngle', 'gain', 'rough', 'paperAmt'] : ['paperAmt', 'mottle', 'wear', 'grit', 'edge']))];
 function syncHud() {
   const looking = looksActive();
   const islands = hudUsesIslands();
+  if (looking) {
+    const show = lookControls();
+    $$('#hudControls button').forEach(b => b.hidden = !show.includes(b.dataset.control));
+    if (hudActiveControl && !show.includes(hudActiveControl)) hudActiveControl = 'amount';
+  }
   syncHudRange();
   $('#hud').hidden = looking && !isDistressed();
   $('#hudControls').hidden = !looking;
@@ -1276,7 +1289,6 @@ function bind() {
   const live = (id, fn) => $('#' + id).addEventListener('input', e => { setRangeFill(e.target); fn(+e.target.value); syncControls(); requestRender(); });
   live('opacity', v => S.opacity = v / 100);
   const changeLevel = value => {
-    if (looksActive() && hudActiveControl !== 'amount') S.distress.htOn = true;
     const control = hudSource(hudActiveControl || 'opacity');
     control.value = value;
     control.dispatchEvent(new Event('input'));
@@ -1619,7 +1631,7 @@ function bindDistress() {
   });
   $('#papers').innerHTML = Object.entries(PAPERS).map(([k, p]) =>
     `<button class="swatch" data-paper="${k}"><i style="background:rgb(${p.paper.map(v => v * 255 | 0)});--ink:rgb(${p.ink.map(v => v * 255 | 0)})"></i>${p.label}</button>`).join('');
-  const custom = () => { S.look = isDistressed() ? 'custom' : 'off'; };
+  const custom = () => { if (S.look === 'off' || S.look === 'custom') S.look = isDistressed() ? 'custom' : 'off'; };   // tweaking a look keeps it selected
   $$('.swatch').forEach(s => s.onclick = () => { S.distress.paper = s.dataset.paper; custom(); syncDistress(); requestRender(); drawLookThumbs(); });
   $('#htOn').onchange = e => { S.distress.htOn = e.target.checked; custom(); syncDistress(); requestRender(); };
   $$('#htStyleSeg button').forEach(b => b.onclick = () => { S.distress.htStyle = b.dataset.v; custom(); syncDistress(); requestRender(); });
