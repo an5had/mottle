@@ -21,7 +21,7 @@ export const STYLES = [
       { id: 'stamp', label: 'Date stamp', type: 'toggle', def: true },
     ] },
   { key: 'comic', label: 'Comic', mode: 'normal', opacity: 1,
-    blurb: 'Pop-art comic: flat colours, Ben-Day dots and ink outlines, with a caption, speech bubble and sound-effect burst placed around your subject. Shuffle moves them.',
+    blurb: 'Pop-art comic: flat colours, Ben-Day dots and ink outlines. Computer Vision finds your subject so the speech bubble points at them and the caption and burst stay clear. Shuffle moves them.',
     controls: [
       { id: 'look', label: 'Look', type: 'chips', def: 'auto', options: [['auto', 'Shuffle'], ['pop', 'Pop'], ['vintage', 'Vintage'], ['noir', 'Noir'], ['duotone', 'Duotone']] },
       { id: 'amount', label: 'Dots & ink', type: 'range', def: 50 },
@@ -1346,7 +1346,7 @@ function cyber({ src, srcW, srcH, W, H, rand, thumb, o, A, name }) {
 // ---------------- 7. Dither and Frame ----------------
 const COMIC_DUO = [[[22, 30, 110], [255, 92, 140]], [[140, 12, 30], [255, 210, 60]], [[12, 58, 70], [110, 232, 205]], [[44, 20, 92], [255, 168, 60]]];
 const SPEECH = ['WAIT… WHAT?!', 'I KNEW IT!', 'HERE WE GO!', 'NOT AGAIN…', 'THIS IS IT.', 'LOOK!', 'SO IT BEGINS.'];
-function comic({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
+function comic({ photo, src, srcW, srcH, W, H, rand, thumb, o, A, detections }) {
   const pick = a => a[rand() * a.length | 0];
   // every random choice is made first, so switching an element off never rearranges the rest
   const look = !o.look || o.look === 'auto' ? pick(['pop', 'pop', 'vintage', 'noir', 'duotone']) : o.look;
@@ -1397,8 +1397,10 @@ function comic({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
   // one picture, no panels: the caption, burst and bubble are placed by the photo itself,
   // in its quietest areas and clear of the subject and of each other (shuffle changes the pick)
   const out = canvas(W, H), c = out.getContext('2d'); c.drawImage(art, 0, 0);
-  const subj = A?.regions?.[0] || { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.8 }, scx = (subj.x0 + subj.x1) / 2;
-  const taken = [{ x0: subj.x0 * W, y0: subj.y0 * H, x1: subj.x1 * W, y1: subj.y1 * H }];
+  // the subject comes from Computer Vision (people first), so the bubble speaks for it and nothing covers it
+  const objs = objectsFor(detections, A), subj = objs[0], head = photo && partsOf(subj, photo)?.head;
+  const scx = head ? (head.x0 + head.x1) / 2 : (subj.x0 + subj.x1) / 2, topY = head ? head.y0 : subj.y0;
+  const taken = objs.filter(b => (b.x1 - b.x0) * (b.y1 - b.y0) < 0.6 || b === subj).slice(0, 5).map(b => ({ x0: b.x0 * W, y0: b.y0 * H, x1: b.x1 * W, y1: b.y1 * H }));
   const hit = (r, q) => Math.max(0, Math.min(r.x1, q.x1) - Math.max(r.x0, q.x0)) * Math.max(0, Math.min(r.y1, q.y1) - Math.max(r.y0, q.y0));
   const busy = r => { let t = 0; for (let i = 0; i < 9; i++) t += A ? salAt(A, (r.x0 + (r.x1 - r.x0) * ((i % 3 + 0.5) / 3)) / W, (r.y0 + (r.y1 - r.y0) * ((i / 3 | 0) + 0.5) / 3) / H) : 0.3; return t / 9; };
   let ji = 0;
@@ -1417,7 +1419,7 @@ function comic({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
   // the bubble sits beside or above the subject's head
   c.font = `800 ${u * 2.6}px ${SANS}`;
   const btw = Math.min(c.measureText(line).width, W * 0.42), brx = btw / 2 + u * 3.2, bry = u * 4.4;
-  const hx = scx * W, hy = subj.y0 * H, headSpots = [-1, 1].flatMap(sd => [[(hx + sd * (brx + u * 6)) / W, (hy - bry - u * 4) / H], [(hx + sd * (brx + u * 9)) / W, (hy + u * 2) / H]]).concat([[hx / W, (hy - bry * 2 - u * 4) / H]]);
+  const hx = scx * W, hy = topY * H, headSpots = [-1, 1].flatMap(sd => [[(hx + sd * (brx + u * 6)) / W, (hy - bry - u * 4) / H], [(hx + sd * (brx + u * 9)) / W, (hy + u * 2) / H]]).concat([[hx / W, (hy - bry * 2 - u * 4) / H]]);
   const bub = place(brx * 2, bry * 2, headSpots);
   const cap = ((o.caption || '').trim() || 'MEANWHILE…').toUpperCase().slice(0, 40);
   c.font = `italic 800 ${u * 3 * capScale}px ${SANS}`;
