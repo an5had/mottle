@@ -51,6 +51,9 @@ export const STYLES = [
 // elements a style can switch off one by one; o.parts holds the ones turned off
 export const partOptions = (c, o) => [...(c.options || []), ...(c.byLook?.[o.look] || [])];
 const on = (o, id) => !o.parts?.[id];
+// a switched-off element still runs, drawn into an empty clip: its random choices and the space it
+// reserves stay the same, so switching one element never moves the others
+function ghost(x, off, fn) { if (!off) return fn(); x.save(); x.beginPath(); x.rect(0, 0, 0, 0); x.clip(); try { return fn(); } finally { x.restore(); } }
 export const styleDefaults = key => Object.fromEntries(STYLES.find(s => s.key === key).controls.map(c => [c.id, c.def]));
 
 // ---------------- small helpers ----------------
@@ -398,8 +401,8 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
   x.lineCap = 'butt'; x.lineJoin = 'miter'; x.textBaseline = 'top';
 
   // a trim frame with printer's marks outside it gives the sheet its structure; the rest lines up inside
-  const frame = on(o, 'frame'), m = frame ? u * 7.5 : 0;
-  if (frame) {
+  const frame = on(o, 'frame'), m = u * 7.5;
+  ghost(x, !frame, () => {
     const fi = globalInk, fs = u * 0.9, title = ((o.title || '').trim() || (name || 'Untitled').replace(/\.[a-z0-9]+$/i, '')).toUpperCase().slice(0, 24);
     x.strokeStyle = fi; x.fillStyle = fi; x.lineWidth = lw; x.strokeRect(m, m, W - 2 * m, H - 2 * m);
     x.beginPath();
@@ -412,8 +415,8 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
     x.textAlign = 'right'; x.fillText(`${srcW || W} × ${srcH || H} · ${new Date().toISOString().slice(0, 10)}`, W - m, m - u * 1.9);
     x.fillText('SHEET 01 / 01', W - m - u * 3, H - m + u * 0.9);
     x.textAlign = 'left'; x.fillText('MOTTLE · MICROGRAPHICS', m + u * 3, H - m + u * 0.9);
-  }
-  if (on(o, 'grid')) {     // hairline grid with crosses on the intersections
+  });
+  ghost(x, !on(o, 'grid'), () => {     // hairline grid with crosses on the intersections
     const cell = u * (11 - dens * 5) * (0.9 + rand() * 0.4);
     x.strokeStyle = globalInk; x.globalAlpha = 0.16; x.lineWidth = lw; x.beginPath();
     for (let gx = (W % cell) / 2; gx < W; gx += cell) { x.moveTo(gx, 0); x.lineTo(gx, H); }
@@ -424,7 +427,7 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
       x.moveTo(gx - u * .7, gy); x.lineTo(gx + u * .7, gy); x.moveTo(gx, gy - u * .7); x.lineTo(gx, gy + u * .7);
     }
     x.stroke(); x.globalAlpha = 1;
-  }
+  });
   const ruler = horizontal => {
     const len = horizontal ? W : H, step = u;
     x.strokeStyle = globalInk; x.fillStyle = globalInk; x.lineWidth = lw; x.beginPath();
@@ -440,7 +443,7 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
   if (look !== 'lockup' && on(o, 'rulers')) { ruler(true); ruler(false); }
   const reg = (cx, cy) => { x.strokeStyle = inkAt(cx / W, cy / H); x.lineWidth = lw * 1.5; x.beginPath(); x.arc(cx, cy, u * 1.4, 0, 6.29); x.moveTo(cx - u * 2.4, cy); x.lineTo(cx + u * 2.4, cy); x.moveTo(cx, cy - u * 2.4); x.lineTo(cx, cy + u * 2.4); x.stroke(); };
   if (on(o, 'marks')) { reg(W - u * 5, u * 5); reg(W - u * 5, H - u * 5); reg(u * 6, H - u * 5); }
-  const ox = m, iw = W - 2 * m, ih = H - 2 * m, pad = frame ? u * 2 : u * 3;
+  const ox = m, iw = W - 2 * m, ih = H - 2 * m, pad = u * 2;
 
   // free slots: a coarse layout grid, quietest cells first, never on the subject
   const cols = W > H ? 6 : 4, rows = W > H ? 4 : 6, slots = [];
@@ -467,7 +470,7 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
   if (look === 'mix' || look === 'lockup') {
     const title = ((o.title || '').trim() || (name || 'Mottle').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ')).toUpperCase().slice(0, 16);
     const LOCK_IDS = ['title', 'studio', 'caution', 'sector', 'pill', 'symbols'];
-    const kit = lockups(x, { u, lw, rand, W, H, title, year: new Date().getFullYear(), id }), order = kit.map((_, i) => i).filter(i => on(o, LOCK_IDS[i])).sort(() => rand() - 0.5);
+    const kit = lockups(x, { u, lw, rand, W, H, title, year: new Date().getFullYear(), id }), order = kit.map((_, i) => i).sort(() => rand() - 0.5);
     const n = Math.min(order.length, look === 'lockup' ? 2 + Math.round(dens * 4) : 1 + Math.round(dens * 1.5));
     // lockups get a coarser grid of their own, quietest cells first; other marks keep out of their space
     const lc = W > H ? 3 : 2, lr = W > H ? 4 : 6, cells = [];
@@ -477,7 +480,7 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
     }
     cells.sort((a, b) => a.s - b.s);
     const used = [];
-    for (let i = 0; i < n && i < cells.length; i++) { const sl = cells[i]; x.save(); kit[order[i]](sl, inkAt(sl.fx, sl.fy)); x.restore(); used.push(sl); }
+    for (let i = 0; i < n && i < cells.length; i++) { const sl = cells[i]; x.save(); ghost(x, !on(o, LOCK_IDS[order[i]]), () => kit[order[i]](sl, inkAt(sl.fx, sl.fy))); x.restore(); used.push(sl); }
     const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     for (let i = slots.length - 1; i >= 0; i--) if (used.some(c => hit(slots[i], c))) slots.splice(i, 1);
     if (look === 'lockup') return c;
@@ -506,7 +509,7 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
     }
   }
   // Label: a product / shipping label with a barcode, a big code and hazard marks
-  if (look === 'label' && on(o, 'barcode')) {
+  if (look === 'label') ghost(x, !on(o, 'barcode'), () => {
     const s = take(); if (s) {
       const ink = inkAt(s.fx, s.fy), bh = u * 5, bw = Math.min(s.w, u * 20); let px = s.x;
       x.fillStyle = ink; x.strokeStyle = ink;
@@ -519,12 +522,12 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
         x.font = `700 ${u}px ${SANS}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(k + 1), dcx, dcy); x.textAlign = 'left'; x.textBaseline = 'top';
       }
     }
-  }
-  if (on(o, 'spec')) block(take(), [`MOTTLE / SPEC ${id}`, nm, `${srcW || W} × ${srcH || H} PX`, `LUM ${A.meanLum.toFixed(2)} · SAT ${A.meanSat.toFixed(2)}`], true);
+  });
+  ghost(x, !on(o, 'spec'), () => block(take(), [`MOTTLE / SPEC ${id}`, nm, `${srcW || W} × ${srcH || H} PX`, `LUM ${A.meanLum.toFixed(2)} · SAT ${A.meanSat.toFixed(2)}`], true));
   const phrases = [...PHRASES].sort(() => rand() - 0.5);
   const nBlocks = Math.round(1 + dens * 3);
-  if (on(o, 'notes')) for (let k = 0; k < nBlocks; k++) block(take(), phrases[k], false);
-  const sw = on(o, 'swatches') && take(); if (sw) {
+  ghost(x, !on(o, 'notes'), () => { for (let k = 0; k < nBlocks; k++) block(take(), phrases[k], false); });
+  ghost(x, !on(o, 'swatches'), () => { const sw = take(); if (sw) {
     const ink = inkAt(sw.fx, sw.fy), size = u * 2.6;
     A.palette.slice(0, 5).forEach((p, i) => {
       const px = sw.x + i * (size + u * .5);
@@ -532,13 +535,13 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
       x.strokeStyle = ink; x.lineWidth = lw; x.strokeRect(px, sw.y, size, size);
       x.fillStyle = ink; x.font = `${u * .72}px ${MONO}`; x.fillText(hex(...p).slice(1), px + u * .2, sw.y + size + u * .4);
     });
-  }
-  const ir = on(o, 'icons') && take(); if (ir) {
+  } });
+  ghost(x, !on(o, 'icons'), () => { const ir = take(); if (ir) {
     const keys = Object.keys(ICONS).sort(() => rand() - 0.5).slice(0, 3 + Math.round(dens * 4)), s = u * 1.3;
     x.strokeStyle = inkAt(ir.fx, ir.fy); x.lineWidth = lw * 1.6; x.lineCap = 'round'; x.lineJoin = 'round';
     keys.forEach((k, i) => { x.save(); x.translate(ir.x + s + i * s * 3, ir.y + s); x.beginPath(); ICONS[k](x, s); x.stroke(); x.restore(); });
     x.lineCap = 'butt'; x.lineJoin = 'miter';
-  }
+  } });
   const bc = take(); if (bc) {
     const ink = inkAt(bc.fx, bc.fy); let px = bc.x; const bh = u * 4.5, end = bc.x + Math.min(bc.w, u * 18);
     x.fillStyle = ink;
@@ -909,7 +912,7 @@ function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections })
       x.beginPath(); for (const fx of [0.43, 0.6]) { x.moveTo(W * fx, f.y0 - u * 1.2); x.lineTo(W * fx, f.y0 + u * 1.2); } x.stroke();
     }
     const hs = u * 2.8; x.fillStyle = white; x.textBaseline = 'top';
-    if (on(o, 'header')) {
+    ghost(x, !on(o, 'header'), () => {
     x.font = `600 ${hs}px ${MONO}`; x.fillText('CCTV 01', f.x0 + u * 3, f.y0 + u * 2.5);
     x.fillText(upper(textFor(fields[0])).slice(0, 22), f.x0 + u * 3, f.y0 + u * 2.5 + hs * 1.3);
     x.textAlign = 'right';
@@ -917,15 +920,15 @@ function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections })
     x.fillText(`SCENE ${String(1 + (rand() * 19 | 0)).padStart(2, '0')}/20`, f.x1 - u * 3, f.y0 + u * 2.5 + hs * 1.3);
     x.textAlign = 'left';
     taken.push({ x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y0 + u * 2.5 + hs * 2.6 });
-    }
+    });
     const ts = u * 1.6;
-    if (on(o, 'boxes')) fields.filter(field => field.region).forEach(field => {
+    ghost(x, !on(o, 'boxes'), () => fields.filter(field => field.region).forEach(field => {
       const b = toPx(field.region, W, H), label = textFor(field);
       drawBox(b, col, lw);
       x.font = `700 ${ts}px ${SANS}`; const tw = x.measureText(upper(label)).width + ts * 1.1;
       tag(x, upper(label), b.x1 - tw, b.y0 - ts * 1.45, { bg: col, fg: textOn(col), size: ts, font: '700' });
       taken.push(b);
-    });
+    }));
     if (o.closeups) {
       const targets = parts ? [parts.head, parts.feet] : [main];
       targets.forEach(tg => inset(x, src, sw, sh, tg, toPx(tg, W, H), W, H, taken, { size: S * 0.24, mono: true, col, lw, m: m * 1.6, label: hexId(), labelSize: u * 1.5 }));
@@ -934,7 +937,7 @@ function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections })
     const ps = Math.max(1, u * 0.55);
     const free = (w, h) => { for (let tries = 0; tries < 40; tries++) { const px = f.x0 + u * 3 + rand() * (f.x1 - f.x0 - w - u * 6), py = f.y0 + u * 12 + rand() * (f.y1 - f.y0 - h - u * 24); const r = { x0: px, y0: py, x1: px + w, y1: py + h }; if (!taken.some(t => overlap(r, t) > 0) && salAt(A, px / W, py / H) < 0.6) return r; } return null; };
     const icons = ['warn', 'folder', 'folder'];
-    if (on(o, 'icons')) icons.forEach(name => { const w = PIX[name][0].length * ps, h = PIX[name].length * ps, r = free(w, h); if (r) taken.push(pixelIcon(x, name, r.x0, r.y0, ps)); });
+    ghost(x, !on(o, 'icons'), () => icons.forEach(name => { const w = PIX[name][0].length * ps, h = PIX[name].length * ps, r = free(w, h); if (r) taken.push(pixelIcon(x, name, r.x0, r.y0, ps)); }));
     if (on(o, 'cursor') && (parts || main)) { const hb = toPx(parts ? parts.head : main, W, H); pixelIcon(x, 'cursor', (hb.x0 + hb.x1) / 2 + u * 2, hb.y1 - u * 1, ps); }
     if (on(o, 'footer')) {
     x.fillStyle = white; x.font = `600 ${u * 1.5}px ${MONO}`; x.textBaseline = 'alphabetic';
