@@ -14,17 +14,19 @@ export const STYLES = [
   { key: 'micro', label: 'Micrographics', mode: 'normal', opacity: 0.9,
     blurb: 'Hairline grids, title lockups, tiny icons and technical labels, kept off your subject.',
     controls: [
-      { id: 'look', label: 'Look', type: 'chips', def: 'mix', options: [['mix', 'Mix'], ['lockup', 'Lockups'], ['spec', 'Spec sheet']] },
+      { id: 'look', label: 'Look', type: 'chips', def: 'mix', options: [['mix', 'Mix'], ['lockup', 'Lockups'], ['spec', 'Spec sheet'], ['hud', 'HUD'], ['label', 'Label']] },
       { id: 'density', label: 'Density', type: 'range', def: 50 },
-      { id: 'ink', label: 'Ink', type: 'chips', def: 'auto', options: [['auto', 'Auto'], ['black', 'Black'], ['white', 'White'], ['signal', 'Signal']] },
+      { id: 'ink', label: 'Ink', type: 'chips', def: 'auto', options: [['auto', 'Auto'], ['adaptive', 'Per area'], ['black', 'Black'], ['white', 'White'], ['signal', 'Signal']] },
       { id: 'title', label: 'Title', type: 'text', def: '', placeholder: 'Your name, brand or title' },
       { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['frame', 'Trim frame'], ['grid', 'Grid'], ['rulers', 'Rulers'], ['marks', 'Reg marks'],
         ['title', 'Title bar'], ['studio', '© Mark'], ['caution', 'Caution plate'], ['sector', 'Sector tag'], ['pill', 'Pill tag'], ['symbols', 'Symbols'],
-        ['spec', 'Spec block'], ['notes', 'Notes'], ['swatches', 'Swatches'], ['icons', 'Icons']] },
+        ['spec', 'Spec block'], ['notes', 'Notes'], ['swatches', 'Swatches'], ['icons', 'Icons']],
+        byLook: { hud: [['reticle', 'Reticle'], ['dims', 'Dimensions']], label: [['barcode', 'Barcode']] } },
     ] },
   { key: 'blotch', label: 'Blotch', mode: 'multiply', opacity: 0.9,
     blurb: 'Wet ink bleeding into the paper, pooling in the shadows.',
     controls: [
+      { id: 'type', label: 'Type', type: 'chips', def: 'ink', options: [['ink', 'Ink'], ['splatter', 'Splatter'], ['water', 'Watercolour'], ['rings', 'Rings'], ['drips', 'Drips']] },
       { id: 'amount', label: 'Amount', type: 'range', def: 50 },
       { id: 'bleed', label: 'Bleed', type: 'range', def: 50 },
       { id: 'ink', label: 'Ink', type: 'chips', def: 'photo', options: [['photo', 'Photo'], ['black', 'Black'], ['blue', 'Blue'], ['red', 'Red'], ['green', 'Green']] },
@@ -33,9 +35,13 @@ export const STYLES = [
   { key: 'vision', label: 'Computer Vision', mode: 'normal', opacity: 1,
     blurb: 'Finds people and objects on this device and frames them like detection software.',
     controls: [
-      { id: 'look', label: 'Look', type: 'chips', def: 'detect', options: [['detect', 'Detect'], ['editorial', 'Editorial'], ['cctv', 'CCTV'], ['focus', 'Focus']],
-        sets: { detect: { backdrop: 'mono', closeups: false }, editorial: { backdrop: 'original', closeups: false }, cctv: { backdrop: 'original', closeups: true }, focus: { backdrop: 'blur', closeups: false } } },
-      { id: 'backdrop', label: 'Photo', type: 'chips', def: 'mono', options: [['original', 'Original'], ['mono', 'Mono'], ['blur', 'Blur']] },
+      { id: 'look', label: 'Look', type: 'chips', def: 'detect', options: [['detect', 'Detect'], ['editorial', 'Editorial'], ['cctv', 'CCTV'], ['focus', 'Focus'], ['segment', 'Segment'], ['target', 'Target'], ['thermal', 'Thermal'], ['mesh', 'Tracking']],
+        sets: { detect: { backdrop: 'mono', closeups: false }, editorial: { backdrop: 'original', closeups: false }, cctv: { backdrop: 'original', closeups: true }, focus: { backdrop: 'blur', closeups: false },
+          segment: { backdrop: 'mono', closeups: false }, target: { backdrop: 'original', closeups: false, boxStyle: 'corners' }, thermal: { backdrop: 'thermal', closeups: false }, mesh: { backdrop: 'mono', closeups: false } } },
+      { id: 'backdrop', label: 'Photo', type: 'chips', def: 'mono', options: [['original', 'Original'], ['mono', 'Mono'], ['blur', 'Blur'], ['thermal', 'Thermal'], ['night', 'Night vision']] },
+      { id: 'boxStyle', label: 'Boxes', type: 'chips', def: 'full', options: [['full', 'Solid'], ['corners', 'Corners'], ['dashed', 'Dashed']] },
+      { id: 'weight', label: 'Line weight', type: 'range', def: 50 },
+      { id: 'scores', label: 'Confidence', type: 'toggle', def: true },
       { id: 'color', label: 'Colour', type: 'chips', def: 'auto', options: [['auto', 'Auto'], ['green', 'Green'], ['blue', 'Blue'], ['lime', 'Lime'], ['white', 'White']] },
       { id: 'closeups', label: 'Close-ups', type: 'toggle', def: false },
       { id: 'labels', label: 'Labels', type: 'labels', def: null },
@@ -43,7 +49,7 @@ export const STYLES = [
     ] },
 ];
 // elements a style can switch off one by one; o.parts holds the ones turned off
-export const partOptions = (c, o) => c.options || c.byLook?.[o.look] || [];
+export const partOptions = (c, o) => [...(c.options || []), ...(c.byLook?.[o.look] || [])];
 const on = (o, id) => !o.parts?.[id];
 export const styleDefaults = key => Object.fromEntries(STYLES.find(s => s.key === key).controls.map(c => [c.id, c.def]));
 
@@ -387,7 +393,7 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
   const c = canvas(W, H), x = c.getContext('2d'), S = Math.min(W, H), u = S / 100 * (thumb ? 2 : 1);
   const lw = Math.max(1, u * 0.08), dens = o.density / 100;
   const dark = '#111214', light = '#f3f0e8', RED = '#e8452c', fixed = MICRO_INK[o.ink];
-  const inkAt = (fx, fy) => fixed || (lumAt(A, fx, fy) > 0.5 ? dark : light);
+  const inkAt = (fx, fy) => fixed || (o.ink === 'adaptive' ? (lumAt(A, fx, fy) > 0.5 ? dark : light) : globalInk);
   const globalInk = fixed || (A.meanLum > 0.5 ? dark : light);
   x.lineCap = 'butt'; x.lineJoin = 'miter'; x.textBaseline = 'top';
 
@@ -458,7 +464,7 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
     x.font = `${fs}px ${MONO}`; lines.slice(1).forEach((t, i) => x.fillText(t, s.x, s.y + u * .7 + (i + 1) * fs * 1.35));
   };
   const nm = (name || 'UNTITLED').toUpperCase().replace(/[^A-Z0-9]+/g, '-').slice(0, 18);
-  if (look !== 'spec') {
+  if (look === 'mix' || look === 'lockup') {
     const title = ((o.title || '').trim() || (name || 'Mottle').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ')).toUpperCase().slice(0, 16);
     const LOCK_IDS = ['title', 'studio', 'caution', 'sector', 'pill', 'symbols'];
     const kit = lockups(x, { u, lw, rand, W, H, title, year: new Date().getFullYear(), id }), order = kit.map((_, i) => i).filter(i => on(o, LOCK_IDS[i])).sort(() => rand() - 0.5);
@@ -475,6 +481,44 @@ function micrographics({ W, H, rand, A, name, srcW, srcH, thumb, o }) {
     const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     for (let i = slots.length - 1; i >= 0; i--) if (used.some(c => hit(slots[i], c))) slots.splice(i, 1);
     if (look === 'lockup') return c;
+  }
+  // HUD: a measuring reticle and dimension lines around the subject
+  const subj = A.regions?.[0] || { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.8 };
+  if (look === 'hud') {
+    const b = { x0: subj.x0 * W, y0: subj.y0 * H, x1: subj.x1 * W, y1: subj.y1 * H }, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    x.strokeStyle = globalInk; x.fillStyle = globalInk; x.lineWidth = lw * 1.4;
+    if (on(o, 'reticle')) {
+      const R = Math.min(b.x1 - b.x0, b.y1 - b.y0) * 0.5 + u * 2;
+      x.beginPath(); x.arc(cx, cy, R, 0, 6.29);
+      for (let k = 0; k < 72; k++) { const a = k / 72 * 6.283, l = k % 18 === 0 ? u * 2.2 : k % 6 === 0 ? u * 1.1 : u * 0.5; x.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); x.lineTo(cx + Math.cos(a) * (R - l), cy + Math.sin(a) * (R - l)); }
+      x.stroke(); x.font = `${u * 0.9}px ${MONO}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+      ['000', '090', '180', '270'].forEach((t, k) => { const a = k * Math.PI / 2 - Math.PI / 2; x.fillText(t, cx + Math.cos(a) * (R + u * 1.6), cy + Math.sin(a) * (R + u * 1.6)); });
+      x.textAlign = 'left'; x.textBaseline = 'top';
+    }
+    if (on(o, 'dims')) {
+      const dy = Math.min(H - m - u * 4, b.y1 + u * 3), dx = Math.max(m + u * 4, b.x0 - u * 3);
+      x.beginPath(); x.moveTo(b.x0, dy); x.lineTo(b.x1, dy); x.moveTo(b.x0, dy - u); x.lineTo(b.x0, dy + u); x.moveTo(b.x1, dy - u); x.lineTo(b.x1, dy + u);
+      x.moveTo(dx, b.y0); x.lineTo(dx, b.y1); x.moveTo(dx - u, b.y0); x.lineTo(dx + u, b.y0); x.moveTo(dx - u, b.y1); x.lineTo(dx + u, b.y1); x.stroke();
+      x.font = `600 ${u * 0.95}px ${MONO}`; x.textAlign = 'center';
+      x.fillText(`${Math.round((subj.x1 - subj.x0) * (srcW || W))} PX`, cx, dy + u * 1.2);
+      x.save(); x.translate(dx - u * 2.4, cy); x.rotate(-Math.PI / 2); x.fillText(`${Math.round((subj.y1 - subj.y0) * (srcH || H))} PX`, 0, 0); x.restore();
+      x.textAlign = 'left'; x.font = `${u * 0.85}px ${MONO}`; x.fillText(`X ${subj.x0.toFixed(3)}  Y ${subj.y0.toFixed(3)}`, b.x0, b.y0 - u * 1.6);
+    }
+  }
+  // Label: a product / shipping label with a barcode, a big code and hazard marks
+  if (look === 'label' && on(o, 'barcode')) {
+    const s = take(); if (s) {
+      const ink = inkAt(s.fx, s.fy), bh = u * 5, bw = Math.min(s.w, u * 20); let px = s.x;
+      x.fillStyle = ink; x.strokeStyle = ink;
+      while (px < s.x + bw) { const wd = lw * (1 + (rand() * 3 | 0)); if (rand() < 0.62) x.fillRect(px, s.y, wd, bh); px += wd + lw * (1 + (rand() * 2 | 0)); }
+      x.font = `700 ${u * 2.6}px ${SANS}`; x.fillText(`${id}-${rand() * 900 + 100 | 0}`, s.x, s.y + bh + u * 0.6);
+      x.font = `${u * 0.85}px ${MONO}`; x.fillText(`LOT ${new Date().getFullYear()}/${String(rand() * 99 | 0).padStart(2, '0')} · ${nm}`, s.x, s.y + bh + u * 3.6);
+      for (let k = 0; k < 3; k++) {
+        const dcx = s.x + u * 1.6 + k * u * 3.6, dcy = s.y + bh + u * 7;
+        x.save(); x.translate(dcx, dcy); x.rotate(Math.PI / 4); x.lineWidth = lw * 1.5; x.strokeRect(-u * 1.1, -u * 1.1, u * 2.2, u * 2.2); x.restore();
+        x.font = `700 ${u}px ${SANS}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(k + 1), dcx, dcy); x.textAlign = 'left'; x.textBaseline = 'top';
+      }
+    }
   }
   if (on(o, 'spec')) block(take(), [`MOTTLE / SPEC ${id}`, nm, `${srcW || W} × ${srcH || H} PX`, `LUM ${A.meanLum.toFixed(2)} · SAT ${A.meanSat.toFixed(2)}`], true);
   const phrases = [...PHRASES].sort(() => rand() - 0.5);
@@ -547,10 +591,38 @@ function blotch({ photo, W, H, rand, A, thumb, o }) {
     for (let i = 0; i < 6 + rand() * 10; i++) { const a = rand() * 6.28, d = r * (1.1 + rand() * 0.9), s = r * (0.02 + rand() * 0.08); mx.beginPath(); mx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, s, 0, 6.29); mx.fill(); }
     if (rand() < 0.45) { const dx = cx + (rand() - 0.5) * r, len = r * (1 + rand() * 2.5); mx.lineWidth = r * (0.08 + rand() * 0.1); mx.beginPath(); mx.moveTo(dx, cy); mx.lineTo(dx + (rand() - .5) * r * .2, cy + len); mx.stroke(); mx.beginPath(); mx.arc(dx, cy + len, mx.lineWidth * 0.9, 0, 6.29); mx.fill(); }
   };
-  const nb = 2 + Math.round(amt * 7 + rand() * 2);
-  for (let i = 0; i < nb; i++) {
-    const edge = rand() < 0.6, cx = edge ? (rand() < 0.5 ? rand() * 0.25 : 0.75 + rand() * 0.25) * w : rand() * w, cy = rand() * h;
-    blot(cx, cy, S * (0.035 + Math.pow(rand(), 1.6) * 0.15) * (0.65 + amt * 0.7));
+  const type = o.type || 'ink', R = r => S * r * (0.65 + amt * 0.7);
+  if (type === 'splatter') {          // flicked ink: a few hits, each a spray of droplets and streaks
+    for (let c0 = 0; c0 < 2 + Math.round(amt * 3); c0++) {
+      const cx = rand() * w, cy = rand() * h, spread = S * (0.08 + rand() * 0.18);
+      blot(cx, cy, R(0.02 + rand() * 0.03));
+      for (let i = 0; i < 80 + amt * 160; i++) { const a = rand() * 6.28, d = spread * Math.pow(rand(), 0.6), s = S * (0.002 + Math.pow(rand(), 3) * 0.016); mx.beginPath(); mx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, s, 0, 6.29); mx.fill(); }
+      for (let i = 0; i < 4; i++) { const a = rand() * 6.28, d0 = spread * 0.4, d1 = spread * (1 + rand() * 0.6); mx.lineWidth = S * 0.004; mx.beginPath(); mx.moveTo(cx + Math.cos(a) * d0, cy + Math.sin(a) * d0); mx.lineTo(cx + Math.cos(a) * d1, cy + Math.sin(a) * d1); mx.stroke(); }
+    }
+  } else if (type === 'rings') {      // cup rings: broken circles where a wet base sat
+    for (let i = 0; i < 2 + Math.round(amt * 3); i++) {
+      const cx = rand() * w, cy = rand() * h, r = S * (0.08 + rand() * 0.12), a0 = rand() * 6.28, span = 4.5 + rand() * 1.8;
+      mx.lineWidth = r * (0.04 + rand() * 0.05); mx.beginPath(); mx.arc(cx, cy, r, a0, a0 + span); mx.stroke();
+      if (rand() < 0.5) { mx.lineWidth *= 0.6; mx.beginPath(); mx.arc(cx + r * 0.15, cy - r * 0.1, r * 0.93, a0 + 1, a0 + 1 + span * 0.7); mx.stroke(); }
+    }
+    for (let i = 0; i < 1 + Math.round(amt * 2); i++) blot(rand() * w, rand() * h, R(0.02 + rand() * 0.03));
+  } else if (type === 'drips') {      // ink loaded at the top running down the sheet
+    for (let i = 0; i < 3 + Math.round(amt * 6); i++) {
+      const cx = rand() * w, r = R(0.02 + rand() * 0.05), cy = rand() < 0.7 ? r * 0.3 : rand() * h * 0.4;
+      blot(cx, cy, r);
+      for (let k = 0; k < 1 + (rand() * 3 | 0); k++) {
+        const dx = cx + (rand() - 0.5) * r * 1.4, len = h * (0.1 + rand() * 0.6 * (0.3 + amt));
+        mx.lineWidth = r * (0.12 + rand() * 0.18); mx.beginPath(); mx.moveTo(dx, cy);
+        mx.bezierCurveTo(dx + (rand() - 0.5) * r * 0.3, cy + len * 0.4, dx + (rand() - 0.5) * r * 0.3, cy + len * 0.7, dx, cy + len); mx.stroke();
+        mx.beginPath(); mx.arc(dx, cy + len, mx.lineWidth * 0.85, 0, 6.29); mx.fill();
+      }
+    }
+  } else {                            // ink blots, or broad soft watercolour washes
+    const big = type === 'water' ? 1.8 : 1, nb = 2 + Math.round(amt * (type === 'water' ? 4 : 7) + rand() * 2);
+    for (let i = 0; i < nb; i++) {
+      const edge = rand() < 0.6, cx = edge ? (rand() < 0.5 ? rand() * 0.25 : 0.75 + rand() * 0.25) * w : rand() * w, cy = rand() * h;
+      blot(cx, cy, S * (0.035 + Math.pow(rand(), 1.6) * 0.15) * (0.65 + amt * 0.7) * big);
+    }
   }
   if (o.letters) {
     const glyphs = 'aegRsQ&mo';
@@ -570,8 +642,9 @@ function blotch({ photo, W, H, rand, A, thumb, o }) {
     const l = (pd[p] * 0.299 + pd[p + 1] * 0.587 + pd[p + 2] * 0.114) / 255; lumArr[y * w + x] = l; if ((x + y) % 7 === 0) sorted.push(l);
   }
   sorted.sort((a, b) => a - b); const p12 = sorted[Math.floor(sorted.length * (0.05 + amt * 0.12))] ?? 0.1;
-  for (let i = 0; i < n; i++) F[i] = Math.max(F[i], smooth(p12 + 0.05, p12 - 0.05, lumArr[i]) * (0.35 + amt * 0.4));
-  blur3(F, w, h, S * (0.006 + bleed * 0.014));
+  if (type === 'ink' || type === 'water') for (let i = 0; i < n; i++) F[i] = Math.max(F[i], smooth(p12 + 0.05, p12 - 0.05, lumArr[i]) * (0.35 + amt * 0.4));
+  blur3(F, w, h, S * (0.006 + bleed * 0.014) * (type === 'water' ? 2.4 : 1));
+  const wash = type === 'water' ? 0.55 : 1, rimK = type === 'water' ? 0.75 : 0.38;
   const N = fbm(w, h, S * 0.08, 4, rand), fine = valueNoise(w, h, Math.max(1.5, S * 0.004), rand), cap = fbm(w, h, S * 0.02, 3, rand);
   const stain = new Float32Array(n);
   for (let i = 0; i < 1 + Math.round(amt * 2 + rand()); i++) {
@@ -589,7 +662,7 @@ function blotch({ photo, W, H, rand, A, thumb, o }) {
     const rim = e > t ? Math.exp(-(((e - t - 0.04) / 0.045) ** 2)) : 0;    // wet ink dries darker at its edge
     const halo = smooth(t - 0.22, t, e) * (1 - core) * (0.08 + bleed * 0.14); // the paper soaking up the carrier
     const pool = 0.5 + 0.3 * smooth(t + 0.05, t + 0.45, e);               // thicker where it pooled deepest
-    const dens = clamp(core * (pool + (fine[i] - 0.5) * 0.28 + (N[i] - 0.5) * 0.25) + rim * 0.38 + halo + stain[i], 0, 0.97);
+    const dens = clamp((core * (pool + (fine[i] - 0.5) * (type === 'water' ? 0.6 : 0.28) + (N[i] - 0.5) * 0.25) + rim * rimK + halo) * wash + stain[i], 0, 0.97);
     const p = i * 4;
     d[p] = 255 - dens * (255 - ink[0]); d[p + 1] = 255 - dens * (255 - ink[1]); d[p + 2] = 255 - dens * (255 - ink[2]); d[p + 3] = 255;
   }
@@ -650,6 +723,11 @@ function partsOf(o, photo) {
   const feet = { x0: o.x0, y0: o.y1 - (o.y1 - o.y0) * 0.13, x1: o.x1, y1: o.y1 };
   return { head, feet };
 }
+const IRON = [[0, [12, 4, 48]], [0.3, [110, 0, 150]], [0.55, [225, 60, 30]], [0.8, [255, 185, 0]], [1, [255, 255, 225]]];
+function ironbow(l) {
+  for (let i = 1; i < IRON.length; i++) if (l <= IRON[i][0]) { const [a, ca] = IRON[i - 1], [b, cb] = IRON[i], t = (l - a) / (b - a); return ca.map((v, k) => v + (cb[k] - v) * t); }
+  return IRON.at(-1)[1];
+}
 function backdropLayer(src, sw, sh, W, H, kind) {
   if (kind === 'original') return null;
   const c = canvas(W, H), x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high';
@@ -658,10 +736,15 @@ function backdropLayer(src, sw, sh, W, H, kind) {
     x.drawImage(softBlur(small, W, H, 4), 0, 0);
     return c;
   }
-  x.drawImage(src, 0, 0, sw, sh, 0, 0, W, H);
+  if (kind === 'thermal') {          // heat blurs: read the photo small, then scale it up soft
+    const small = canvas(Math.max(8, W / 10), Math.max(8, H / 10)), sx = small.getContext('2d'); sx.imageSmoothingQuality = 'high';
+    sx.drawImage(src, 0, 0, sw, sh, 0, 0, small.width, small.height); x.drawImage(small, 0, 0, W, H);
+  } else x.drawImage(src, 0, 0, sw, sh, 0, 0, W, H);
   const img = x.getImageData(0, 0, W, H), d = img.data;
   for (let p = 0; p < d.length; p += 4) {
     let l = (d[p] * 0.299 + d[p + 1] * 0.587 + d[p + 2] * 0.114) / 255;
+    if (kind === 'thermal') { const c = ironbow(l); d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; continue; }
+    if (kind === 'night') { l = clamp((l - 0.5) * 1.5 + 0.55 + (Math.random() - 0.5) * 0.08); d[p] = l * 60; d[p + 1] = l * 255; d[p + 2] = l * 90; continue; }
     l = clamp((l - 0.5) * 1.25 + 0.5); l = l * l * (3 - 2 * l) * 0.35 + l * 0.65;     // a firmer, newsprint-like grey
     d[p] = d[p + 1] = d[p + 2] = l * 255;
   }
@@ -738,7 +821,7 @@ function visionTargets(photo, analysis, detections, look) {
     slot('object-' + (start + i), 'Object ' + (start + i + 1), object.cls, object));
 
   let fields;
-  if (look === 'detect') {
+  if (['detect', 'segment', 'target', 'thermal', 'mesh'].includes(look)) {
     fields = objs.slice(0, 7).sort((a, b) => a.x0 - b.x0).map((ob, i) =>
       slot('object-' + i, 'Object ' + (i + 1), ob.cls, ob));
   } else if (look === 'editorial') {
@@ -773,15 +856,25 @@ function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections })
   const m = u * 3, taken = [];
   const now = new Date();
   x.lineJoin = 'miter';
+  const lwK = 0.4 + (o.weight ?? 50) / 50;
+  const drawBox = (b, col, lw) => {
+    x.strokeStyle = col; x.lineWidth = lw * lwK;
+    if (o.boxStyle === 'corners') {
+      const L = Math.min(b.x1 - b.x0, b.y1 - b.y0) * 0.22; x.beginPath();
+      for (const [cx, cy, sx, sy] of [[b.x0, b.y0, 1, 1], [b.x1, b.y0, -1, 1], [b.x0, b.y1, 1, -1], [b.x1, b.y1, -1, -1]]) { x.moveTo(cx + sx * L, cy); x.lineTo(cx, cy); x.lineTo(cx, cy + sy * L); }
+      x.stroke();
+    } else { if (o.boxStyle === 'dashed') x.setLineDash([lw * 4, lw * 3]); x.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); x.setLineDash([]); }
+  };
+  const tracked = objs.slice(0, 7), nameOf = ob => { const f = fields.find(f => f.region === ob); return f ? textFor(f) : ob.cls; };
 
   if (look === 'detect') {
     objs.slice(0, 7).forEach((ob, i) => {
       const field = fields.find(f => f.region === ob);
       const b = toPx(ob, W, H), col = pick(i, j => DETECT_MIX[j % DETECT_MIX.length]);
-      x.strokeStyle = col; x.lineWidth = Math.max(1, u * 0.34); x.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+      drawBox(b, col, Math.max(1, u * 0.34));
       const size = u * 2.3, th = size * 1.45;
       const ty = b.y0 - th >= 0 ? b.y0 - th : b.y0;
-      taken.push(b, tag(x, textFor(field), b.x0 - Math.max(1, u * 0.17), ty, { bg: col, fg: textOn(col), size, font: '500 mono', sub: ob.score.toFixed(2), subSize: size * 0.6 }));
+      taken.push(b, tag(x, textFor(field), b.x0 - Math.max(1, u * 0.17), ty, { bg: col, fg: textOn(col), size, font: '500 mono', sub: o.scores ? ob.score.toFixed(2) : null, subSize: size * 0.6 }));
     });
     if (o.closeups && parts) {
       const t = toPx(parts.head, W, H);
@@ -828,7 +921,7 @@ function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections })
     const ts = u * 1.6;
     if (on(o, 'boxes')) fields.filter(field => field.region).forEach(field => {
       const b = toPx(field.region, W, H), label = textFor(field);
-      x.strokeStyle = col; x.lineWidth = lw; x.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+      drawBox(b, col, lw);
       x.font = `700 ${ts}px ${SANS}`; const tw = x.measureText(upper(label)).width + ts * 1.1;
       tag(x, upper(label), b.x1 - tw, b.y0 - ts * 1.45, { bg: col, fg: textOn(col), size: ts, font: '700' });
       taken.push(b);
@@ -878,6 +971,87 @@ function vision({ photo, src, srcW, srcH, W, H, rand, A, thumb, o, detections })
     x.fillStyle = col; x.textBaseline = 'alphabetic';
     const y0 = H - m * 2 - (lines.length - 1) * cs * 1.3;
     lines.forEach((t, i) => { x.font = `${i ? 400 : 600} ${cs}px ${SANS}`; x.fillText(t, m * 1.6, y0 + i * cs * 1.3); });
+  }
+
+  if (look === 'segment') {          // instance masks: a tinted shape over each object, labelled with its class
+    tracked.forEach((ob, i) => {
+      const b = toPx(ob, W, H), col = pick(i, j => DETECT_MIX[j % DETECT_MIX.length]);
+      const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, rx = (b.x1 - b.x0) / 2, ry = (b.y1 - b.y0) / 2;
+      x.beginPath();
+      for (let k = 0; k <= 64; k++) { const a = k / 64 * 6.283, ca = Math.cos(a), sa = Math.sin(a); const px = cx + Math.sign(ca) * Math.abs(ca) ** 0.6 * rx * 0.96, py = cy + Math.sign(sa) * Math.abs(sa) ** 0.6 * ry * 0.96; k ? x.lineTo(px, py) : x.moveTo(px, py); }
+      x.closePath(); x.globalAlpha = 0.4; x.fillStyle = col; x.fill(); x.globalAlpha = 1;
+      x.strokeStyle = col; x.lineWidth = Math.max(1, u * 0.3) * lwK; x.stroke();
+      if (o.boxStyle !== 'full') drawBox(b, col, Math.max(1, u * 0.2));
+      const size = u * 2;
+      tag(x, nameOf(ob) + (o.scores ? `  ${Math.round(ob.score * 100)}%` : ''), b.x0, Math.max(0, b.y0 - size * 1.5), { bg: col, fg: textOn(col), size, font: '600' });
+    });
+  }
+
+  if (look === 'target') {           // lock-on: brackets on everything, a reticle on the main subject
+    const col = pick(0, () => '#c8f53c'), red = o.color === 'auto' ? '#ff3d3d' : col, lw = Math.max(1, u * 0.28);
+    tracked.forEach((ob, i) => {
+      const b = toPx(ob, W, H), c0 = ob === main ? red : col; drawBox(b, c0, lw);
+      tag(x, upper(nameOf(ob)) + (o.scores ? ` ${ob.score.toFixed(2)}` : ''), b.x0, b.y1 + u * 0.6, { bg: c0, fg: textOn(c0), size: u * 1.6, font: '600 mono' });
+    });
+    const b = toPx(main, W, H), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, R = Math.min(b.x1 - b.x0, b.y1 - b.y0) * 0.3 + u * 3;
+    x.strokeStyle = red; x.lineWidth = lw * lwK; x.beginPath(); x.arc(cx, cy, R, 0, 6.29);
+    for (let k = 0; k < 36; k++) { const a = k / 36 * 6.283, l = k % 9 === 0 ? u * 2 : u * 0.8; x.moveTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); x.lineTo(cx + Math.cos(a) * (R + l), cy + Math.sin(a) * (R + l)); }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { x.moveTo(cx + dx * R * 0.15, cy + dy * R * 0.15); x.lineTo(cx + dx * R * 0.55, cy + dy * R * 0.55); }
+    x.stroke();
+    tag(x, 'LOCK', Math.min(W - u * 8, cx + R + u * 1.5), Math.max(0, cy - R), { bg: red, fg: textOn(red), size: u * 2, font: '700' });
+    x.fillStyle = col; x.font = `500 ${u * 1.5}px ${MONO}`; x.textBaseline = 'top';
+    [`TRK ${String(tracked.length).padStart(2, '0')}`, `BRG ${String(cx / W * 360 | 0).padStart(3, '0')}°`, `RNG ${(20 + rand() * 80).toFixed(1)} M`, `CONF ${(main.score || 0.5).toFixed(2)}`]
+      .forEach((t, k) => x.fillText(t, m * 1.6, m * 1.6 + k * u * 2));
+    x.strokeStyle = col; x.lineWidth = lw; x.beginPath();
+    for (let k = 1; k < 20; k++) { const py = H * k / 20, l = k % 5 ? u : u * 2.4; x.moveTo(W - m, py); x.lineTo(W - m - l, py); }
+    x.stroke();
+  }
+
+  if (look === 'thermal') {          // infrared camera: heat palette, temperature tags, a scale bar
+    const col = pick(0, () => '#ffffff'), lw = Math.max(1, u * 0.25);
+    if (o.backdrop === 'thermal') tracked.filter(ob => ob.cls === 'person' || ob.cls === 'dog' || ob.cls === 'cat').forEach(ob => {   // bodies run hot
+      const b = toPx(ob, W, H), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, rx = (b.x1 - b.x0) / 2, ry = (b.y1 - b.y0) / 2;
+      x.save(); x.translate(cx, cy); x.scale(rx / ry, 1); x.globalCompositeOperation = 'screen';
+      const g = x.createRadialGradient(0, 0, 0, 0, 0, ry); g.addColorStop(0, 'rgba(255,230,120,.95)'); g.addColorStop(0.55, 'rgba(255,120,0,.75)'); g.addColorStop(1, 'rgba(160,0,90,0)');
+      x.fillStyle = g; x.beginPath(); x.arc(0, 0, ry, 0, 6.29); x.fill(); x.restore();
+    });
+    tracked.forEach(ob => {
+      const b = toPx(ob, W, H); drawBox(b, col, lw);
+      const t = (ob.cls === 'person' ? 36 + rand() * 1.5 : 16 + rand() * 14).toFixed(1);
+      tag(x, `${upper(nameOf(ob))}  ${t}°C`, b.x0, Math.max(0, b.y0 - u * 2.9), { bg: 'rgba(0,0,0,.55)', fg: '#ffffff', size: u * 1.8, font: '600 mono' });
+    });
+    const bx = W - m * 2.4, by0 = H * 0.2, by1 = H * 0.8, bw = u * 1.4, g = x.createLinearGradient(0, by1, 0, by0);
+    IRON.forEach(([s, c0]) => g.addColorStop(s, `rgb(${c0})`)); x.fillStyle = g; x.fillRect(bx, by0, bw, by1 - by0);
+    x.strokeStyle = '#ffffff'; x.lineWidth = 1; x.strokeRect(bx, by0, bw, by1 - by0);
+    x.fillStyle = '#ffffff'; x.font = `500 ${u * 1.4}px ${MONO}`; x.textAlign = 'right'; x.textBaseline = 'middle';
+    x.fillText('38.0°', bx - u, by0); x.fillText('12.0°', bx - u, by1); x.textAlign = 'left';
+    x.textBaseline = 'top'; x.font = `600 ${u * 1.6}px ${MONO}`; x.fillText('IR · ' + now.toTimeString().slice(0, 8), m * 1.6, m * 1.6);
+    const b = toPx(main, W, H), cx = (b.x0 + b.x1) / 2, cy = b.y0 + (b.y1 - b.y0) * 0.25;
+    x.strokeStyle = '#ffffff'; x.lineWidth = lw; x.beginPath(); x.moveTo(cx - u * 2, cy); x.lineTo(cx + u * 2, cy); x.moveTo(cx, cy - u * 2); x.lineTo(cx, cy + u * 2); x.stroke();
+  }
+
+  if (look === 'mesh') {             // feature tracking: points on the photo's edges, linked into a mesh
+    const col = pick(0, () => '#36c5ff'), pw = photo.width, ph = photo.height, pd = ctx2d(photo).getImageData(0, 0, pw, ph).data;
+    const L = (px, py) => { const p = (py * pw + px) * 4; return pd[p] * 0.3 + pd[p + 1] * 0.59 + pd[p + 2] * 0.11; };
+    const st = Math.max(3, Math.round(pw / 80)), pts = [];
+    for (let py = st; py < ph - st; py += st) for (let px = st; px < pw - st; px += st) {
+      const jx = Math.min(pw - 2, px + (rand() * st | 0)), jy = Math.min(ph - 2, py + (rand() * st | 0));
+      const gr = Math.abs(L(jx + 1, jy) - L(jx - 1, jy)) + Math.abs(L(jx, jy + 1) - L(jx, jy - 1)), fx = jx / pw, fy = jy / ph;
+      const inObj = tracked.some(ob => fx > ob.x0 && fx < ob.x1 && fy > ob.y0 && fy < ob.y1);
+      pts.push({ x: fx * W, y: fy * H, s: gr * (inObj ? 2 : 0.6) });
+    }
+    pts.sort((a, b) => b.s - a.s); pts.length = Math.min(pts.length, thumb ? 120 : 320);
+    x.strokeStyle = col; x.globalAlpha = 0.45; x.lineWidth = Math.max(1, u * 0.12) * lwK; x.beginPath();
+    const reach = (S * 0.12) ** 2;
+    pts.forEach(p => pts.map(q => [q, (q.x - p.x) ** 2 + (q.y - p.y) ** 2]).filter(([q]) => q !== p).sort((a, b) => a[1] - b[1]).slice(0, 2)
+      .forEach(([q, dd]) => { if (dd < reach) { x.moveTo(p.x, p.y); x.lineTo(q.x, q.y); } }));
+    x.stroke(); x.globalAlpha = 1; x.fillStyle = col;
+    pts.forEach(p => x.fillRect(p.x - u * 0.3, p.y - u * 0.3, u * 0.6, u * 0.6));
+    tracked.forEach(ob => {
+      const b = toPx(ob, W, H); drawBox(b, col, Math.max(1, u * 0.2));
+      tag(x, upper(nameOf(ob)) + (o.scores ? ` ${ob.score.toFixed(2)}` : ''), b.x0, Math.max(0, b.y0 - u * 2.6), { bg: col, fg: textOn(col), size: u * 1.6, font: '500 mono' });
+    });
+    x.fillStyle = col; x.font = `500 ${u * 1.5}px ${MONO}`; x.textBaseline = 'top'; x.fillText(`${pts.length} FEATURES · ${tracked.length} TRACKS`, m * 1.6, m * 1.6);
   }
   return c;
 }
