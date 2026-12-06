@@ -21,10 +21,9 @@ export const STYLES = [
       { id: 'stamp', label: 'Date stamp', type: 'toggle', def: true },
     ] },
   { key: 'comic', label: 'Comic', mode: 'normal', opacity: 1,
-    blurb: 'Pop-art comic panel: flat colours, Ben-Day dots, ink outlines, a caption box and a sound-effect burst.',
+    blurb: 'Pop-art comic: flat colours, Ben-Day dots and ink outlines, with a caption, speech bubble and sound-effect burst placed around your subject. Shuffle moves them.',
     controls: [
       { id: 'look', label: 'Look', type: 'chips', def: 'auto', options: [['auto', 'Shuffle'], ['pop', 'Pop'], ['vintage', 'Vintage'], ['noir', 'Noir'], ['duotone', 'Duotone']] },
-      { id: 'layout', label: 'Panels', type: 'chips', def: 'auto', options: [['auto', 'Shuffle'], ['single', 'Single'], ['split', 'Split'], ['strip', 'Strip'], ['grid', 'Grid']] },
       { id: 'amount', label: 'Dots & ink', type: 'range', def: 50 },
       { id: 'speech', label: 'Speech', type: 'text', def: '', placeholder: 'What they say' },
       { id: 'word', label: 'Burst', type: 'chips', def: 'auto', options: [['auto', 'Random'], ['POW!', 'POW!'], ['ZAP!', 'ZAP!'], ['WHAM!', 'WHAM!'], ['BOOM!', 'BOOM!'], ['KAPOW!', 'KAPOW!']] },
@@ -1351,9 +1350,11 @@ function comic({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
   const pick = a => a[rand() * a.length | 0];
   // every random choice is made first, so switching an element off never rearranges the rest
   const look = !o.look || o.look === 'auto' ? pick(['pop', 'pop', 'vintage', 'noir', 'duotone']) : o.look;
-  const layout = !o.layout || o.layout === 'auto' ? pick(['single', 'single', 'split', 'strip', 'grid']) : o.layout;
-  const duo = pick(COMIC_DUO), capSpot = pick(['tl', 'tr', 'bl']), word = o.word && o.word !== 'auto' ? o.word : pick(['POW!', 'ZAP!', 'WHAM!', 'BOOM!', 'KAPOW!']);
-  const line = (o.speech || '').trim() || pick(SPEECH), bubbleSide = rand() < 0.5 ? -1 : 1, burstCorner = rand() * 4 | 0, zooms = [0.42 + rand() * 0.2, 0.3 + rand() * 0.2, 0.55 + rand() * 0.2], shifts = [0, (rand() - 0.5) * 0.5, (rand() - 0.5) * 0.5];
+  const duo = pick(COMIC_DUO), word = o.word && o.word !== 'auto' ? o.word : pick(['POW!', 'ZAP!', 'WHAM!', 'BOOM!', 'KAPOW!']);
+  const line = (o.speech || '').trim() || pick(SPEECH);
+  // placement: a little randomness per shuffle, steered by the photo below
+  const jit = Array.from({ length: 64 }, () => rand()), bubbleShape = pick(['oval', 'round', 'cloud']), capTilt = (rand() - 0.5) * 0.06;
+  const burstPts = 14 + (rand() * 8 | 0) * 2, burstRot = rand() * 6.28, burstScale = 0.85 + rand() * 0.4, capScale = 0.9 + rand() * 0.25;
   const amt = o.amount / 100, sw = srcW || src.width, sh = srcH || src.height, u = Math.min(W, H) / 100;
   const k = Math.min(1, (thumb ? 256 : 900) / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
   const wc = canvas(w, h), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high'; wx.drawImage(src, 0, 0, sw, sh, 0, 0, w, h);
@@ -1393,49 +1394,61 @@ function comic({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
     }
     ex.putImageData(ei, 0, 0); x.drawImage(e, 0, 0, W, H); x.drawImage(e, u * 0.08, u * 0.08, W, H);
   }
-  // panels: each one a different crop of the artwork, inside a gutter and a black keyline
-  const subj = A?.regions?.[0] || { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.8 }, scx = (subj.x0 + subj.x1) / 2, scy = (subj.y0 + subj.y1) / 2;
-  const g = u * 2, land = W >= H;
-  let panels;
-  if (layout === 'split') panels = land ? [[g, g, W / 2 - g * 1.5, H - g * 2], [W / 2 + g * 0.5, g, W / 2 - g * 1.5, H - g * 2]] : [[g, g, W - g * 2, H / 2 - g * 1.5], [g, H / 2 + g * 0.5, W - g * 2, H / 2 - g * 1.5]];
-  else if (layout === 'strip') panels = [0, 1, 2].map(i => land ? [g + i * (W - g) / 3, g, (W - g) / 3 - g, H - g * 2] : [g, g + i * (H - g) / 3, W - g * 2, (H - g) / 3 - g]);
-  else if (layout === 'grid') panels = [[g, g, W - g * 2, H * 0.5 - g * 1.5], [g, H * 0.5 + g * 0.5, W / 2 - g * 1.5, H * 0.5 - g * 1.5], [W / 2 + g * 0.5, H * 0.5 + g * 0.5, W / 2 - g * 1.5, H * 0.5 - g * 1.5]];
-  else panels = [[0, 0, W, H]];
-  const out = canvas(W, H), c = out.getContext('2d');
-  if (panels.length === 1) c.drawImage(art, 0, 0);
-  else {
-    c.fillStyle = look === 'vintage' ? '#efe2c2' : '#fbfaf6'; c.fillRect(0, 0, W, H);
-    panels.forEach(([px, py, pw, ph], i) => {
-      const z = i === 0 ? 1 : zooms[i % 3], bx = { x0: clamp(scx + shifts[i % 3] - z / 2, 0, 1 - z), y0: clamp(scy + shifts[(i + 1) % 3] * 0.5 - z / 2, 0, 1 - z) };
-      drawCrop(c, art, W, H, i === 0 ? { x0: 0, y0: 0, x1: 1, y1: 1 } : { x0: bx.x0, y0: bx.y0, x1: bx.x0 + z, y1: bx.y0 + z }, px, py, pw, ph, false);
-      c.strokeStyle = '#111'; c.lineWidth = u * 0.5; c.strokeRect(px, py, pw, ph);
-    });
-  }
-  const [p0x, p0y, p0w, p0h] = panels[0];
-  if (on(o, 'bubble')) {             // a speech bubble pointing at the subject's head, in the first panel
-    const hx = p0x + scx * p0w, hy = p0y + subj.y0 * p0h;
-    c.font = `800 ${u * 2.6}px ${SANS}`; const tw = Math.min(c.measureText(line).width, p0w * 0.5), rx = tw / 2 + u * 3, ry = u * 4.2;
-    const bx = clamp(hx + bubbleSide * (rx + u * 4), p0x + rx + u, p0x + p0w - rx - u), by = clamp(hy - ry - u * 6, p0y + ry + u, p0y + p0h - ry - u);
+  // one picture, no panels: the caption, burst and bubble are placed by the photo itself,
+  // in its quietest areas and clear of the subject and of each other (shuffle changes the pick)
+  const out = canvas(W, H), c = out.getContext('2d'); c.drawImage(art, 0, 0);
+  const subj = A?.regions?.[0] || { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.8 }, scx = (subj.x0 + subj.x1) / 2;
+  const taken = [{ x0: subj.x0 * W, y0: subj.y0 * H, x1: subj.x1 * W, y1: subj.y1 * H }];
+  const hit = (r, q) => Math.max(0, Math.min(r.x1, q.x1) - Math.max(r.x0, q.x0)) * Math.max(0, Math.min(r.y1, q.y1) - Math.max(r.y0, q.y0));
+  const busy = r => { let t = 0; for (let i = 0; i < 9; i++) t += A ? salAt(A, (r.x0 + (r.x1 - r.x0) * ((i % 3 + 0.5) / 3)) / W, (r.y0 + (r.y1 - r.y0) * ((i / 3 | 0) + 0.5) / 3) / H) : 0.3; return t / 9; };
+  let ji = 0;
+  const place = (bw, bh, spots) => {     // spots: [cx, cy] centres in 0..1; returns the least busy free box
+    let best = null, bs = 1e9;
+    for (const [fx, fy] of spots) {
+      const x0 = clamp(fx * W - bw / 2, u, W - bw - u), y0 = clamp(fy * H - bh / 2, u, H - bh - u), r = { x0, y0, x1: x0 + bw, y1: y0 + bh };
+      const over = taken.reduce((t, q) => t + hit(r, q), 0) / (bw * bh);
+      const sc = busy(r) + over * 2 + jit[ji++ % 64] * 0.35;
+      if (sc < bs) { bs = sc; best = r; }
+    }
+    taken.push(best); return best;
+  };
+  const edges = [[0.2, 0.08], [0.5, 0.08], [0.8, 0.08], [0.2, 0.92], [0.5, 0.92], [0.8, 0.92]];
+  const field = []; for (let gy = 0.15; gy < 0.9; gy += 0.175) for (let gx = 0.15; gx < 0.9; gx += 0.175) field.push([gx, gy]);
+  // the bubble sits beside or above the subject's head
+  c.font = `800 ${u * 2.6}px ${SANS}`;
+  const btw = Math.min(c.measureText(line).width, W * 0.42), brx = btw / 2 + u * 3.2, bry = u * 4.4;
+  const hx = scx * W, hy = subj.y0 * H, headSpots = [-1, 1].flatMap(sd => [[(hx + sd * (brx + u * 6)) / W, (hy - bry - u * 4) / H], [(hx + sd * (brx + u * 9)) / W, (hy + u * 2) / H]]).concat([[hx / W, (hy - bry * 2 - u * 4) / H]]);
+  const bub = place(brx * 2, bry * 2, headSpots);
+  const cap = ((o.caption || '').trim() || 'MEANWHILE…').toUpperCase().slice(0, 40);
+  c.font = `italic 800 ${u * 3 * capScale}px ${SANS}`;
+  const ctw = c.measureText(cap).width + u * 3, cth = u * 5 * capScale, capBox = place(ctw, cth, edges);
+  const R = u * 10 * burstScale, burstBox = place(R * 2.7, R * 2.1, field.concat(edges));
+  if (on(o, 'bubble')) {
+    const bx = (bub.x0 + bub.x1) / 2, by = (bub.y0 + bub.y1) / 2, tx = clamp(hx, bub.x0 - u * 6, bub.x1 + u * 6), ty = by < hy ? hy - u : hy;
     c.fillStyle = '#ffffff'; c.strokeStyle = '#111'; c.lineWidth = u * 0.4;
-    c.beginPath(); c.moveTo(bx - rx * 0.2, by + ry * 0.7); c.lineTo(hx, hy - u); c.lineTo(bx + rx * 0.15, by + ry * 0.8); c.closePath(); c.fill(); c.stroke();
-    c.beginPath(); c.ellipse(bx, by, rx, ry, 0, 0, 6.29); c.fill(); c.stroke();
-    c.fillStyle = '#111'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(line, bx, by, rx * 1.7); c.textAlign = 'left';
+    if (bubbleShape === 'cloud') {           // thought bubble: lumpy cloud and a trail of little circles
+      for (let i = 1; i <= 3; i++) { const t = i / 4, r0 = u * (0.6 + (3 - i) * 0.35); c.beginPath(); c.arc(bx + (tx - bx) * (0.55 + t * 0.45), by + (ty - by) * (0.55 + t * 0.45), r0, 0, 6.29); c.fill(); c.stroke(); }
+      for (let k = 0; k < 10; k++) { const a0 = k / 10 * 6.283; c.beginPath(); c.ellipse(bx + Math.cos(a0) * brx * 0.78, by + Math.sin(a0) * bry * 0.7, brx * 0.34, bry * 0.42, 0, 0, 6.29); c.fill(); c.stroke(); }
+      c.beginPath(); c.ellipse(bx, by, brx * 0.9, bry * 0.8, 0, 0, 6.29); c.fill();
+    } else {
+      c.beginPath(); c.moveTo(bx - brx * 0.18, by + bry * 0.6); c.lineTo(tx, ty); c.lineTo(bx + brx * 0.18, by + bry * 0.7); c.closePath(); c.fill(); c.stroke();
+      c.beginPath(); if (bubbleShape === 'round') c.roundRect(bx - brx, by - bry, brx * 2, bry * 2, bry * 0.9); else c.ellipse(bx, by, brx, bry, 0, 0, 6.29); c.fill(); c.stroke();
+      c.beginPath(); c.moveTo(bx - brx * 0.17, by + bry * 0.55); c.lineTo(bx + brx * 0.17, by + bry * 0.55); c.lineWidth = u * 0.6; c.strokeStyle = '#fff'; c.stroke();
+    }
+    c.font = `800 ${u * 2.6}px ${SANS}`; c.fillStyle = '#111'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(line, bx, by, brx * 1.7); c.textAlign = 'left';
   }
   if (on(o, 'caption')) {
-    const cap = ((o.caption || '').trim() || 'MEANWHILE…').toUpperCase().slice(0, 40);
-    c.font = `italic 800 ${u * 3}px ${SANS}`; const tw = c.measureText(cap).width + u * 3, th = u * 5;
-    const cx0 = capSpot === 'tr' ? p0x + p0w - tw - u : p0x + u, cy0 = capSpot === 'bl' ? p0y + p0h - th - u : p0y + u;
-    c.fillStyle = look === 'noir' ? '#f2f2f2' : '#ffe14a'; c.strokeStyle = '#111'; c.lineWidth = u * 0.4; c.fillRect(cx0, cy0, tw, th); c.strokeRect(cx0, cy0, tw, th);
-    c.fillStyle = '#111'; c.textBaseline = 'middle'; c.fillText(cap, cx0 + u * 1.5, cy0 + th / 2);
+    c.save(); c.translate(capBox.x0 + ctw / 2, capBox.y0 + cth / 2); c.rotate(capTilt);
+    c.fillStyle = look === 'noir' ? '#f2f2f2' : '#ffe14a'; c.strokeStyle = '#111'; c.lineWidth = u * 0.4; c.fillRect(-ctw / 2, -cth / 2, ctw, cth); c.strokeRect(-ctw / 2, -cth / 2, ctw, cth);
+    c.font = `italic 800 ${u * 3 * capScale}px ${SANS}`; c.fillStyle = '#111'; c.textBaseline = 'middle'; c.fillText(cap, -ctw / 2 + u * 1.5, 0); c.restore();
   }
   if (on(o, 'burst')) {
-    const pn = panels[panels.length - 1], R = u * (panels.length > 1 ? 8 : 10);
-    const bx = pn[0] + (burstCorner % 2 ? pn[2] - R * 1.5 : R * 1.5), by = pn[1] + (burstCorner > 1 ? R * 1.3 : pn[3] - R * 1.3);
+    const bx = (burstBox.x0 + burstBox.x1) / 2, by = (burstBox.y0 + burstBox.y1) / 2;
     c.beginPath();
-    for (let k2 = 0; k2 < 24; k2++) { const a = k2 / 24 * 6.283, rr = k2 % 2 ? R * 0.62 : R * (0.95 + ((k2 * 7919) % 13) / 60); c.lineTo(bx + Math.cos(a) * rr * 1.3, by + Math.sin(a) * rr); }
+    for (let k2 = 0; k2 < burstPts; k2++) { const a = burstRot + k2 / burstPts * 6.283, rr = k2 % 2 ? R * 0.62 : R * (0.95 + jit[k2 % 64] * 0.25); c.lineTo(bx + Math.cos(a) * rr * 1.3, by + Math.sin(a) * rr); }
     c.closePath(); c.fillStyle = look === 'noir' ? '#111' : look === 'duotone' ? `rgb(${duo[1]})` : '#ff3b2f'; c.fill(); c.strokeStyle = '#111'; c.lineWidth = u * 0.5; c.stroke();
     c.font = `italic 900 ${R * 0.46}px ${SANS}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = look === 'noir' ? '#ffffff' : '#ffe14a'; c.lineWidth = R * 0.07; c.lineJoin = 'round';
-    c.strokeText(word, bx, by); c.fillText(word, bx, by); c.textAlign = 'left';
+    c.save(); c.translate(bx, by); c.rotate(capTilt * -2); c.strokeText(word, 0, 0); c.fillText(word, 0, 0); c.restore(); c.textAlign = 'left';
   }
   return out;
 }
