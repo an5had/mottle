@@ -543,6 +543,7 @@ function renderStyleControls() {
   };
   range('opacity', 'Intensity', Math.round(layer.opacity * 100), v => { layer.opacity = v / 100; composeSoon(); }, Math.round(def.opacity * 100));
   for (const ctl of def.controls) {
+    if (ctl.looks && !ctl.looks.includes(o.look)) continue;
     if (ctl.type === 'range') {
       range(ctl.id, ctl.label, o[ctl.id], v => { o[ctl.id] = v; rebuildStyle(def.key, 160); }, ctl.def);
       $('#st_' + ctl.id).addEventListener('change', () => rebuildStyle(def.key, 0));
@@ -2125,7 +2126,7 @@ function styleProps() {
       ? { id: 'recheck', label: 'Recheck Vision', type: 'action', run: recheckVision }
       : { id: 'shuffle', label: `Shuffle ${def.label}`, type: 'action', run: shuffleStyle },
     { id: 'remove', label: `Remove ${def.label}`, type: 'action', run: () => removeStyle(def.key) },
-    { id: 'opacity', label: 'Intensity', type: 'range' }, ...def.controls.filter(c => c.type !== 'parts' || partOptions(c, styleOpts[def.key]).length),
+    { id: 'opacity', label: 'Intensity', type: 'range' }, ...def.controls.filter(c => (!c.looks || c.looks.includes(styleOpts[def.key].look)) && (c.type !== 'parts' || partOptions(c, styleOpts[def.key]).length)),
   ];
 }
 function customValue(p) {

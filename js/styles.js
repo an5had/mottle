@@ -5,13 +5,20 @@
 // Controls stay few and plain: a couple of sliders, one colour choice, one switch.
 export const STYLES = [
   { key: 'cyber', label: 'Cybercore', mode: 'normal', opacity: 1,
-    blurb: 'Y2K retro-futurism: icy blue grade, blooming highlights, a chrome title, sparkles and glowing interface lines.',
+    blurb: 'Y2K retro-futurism in five kinds: glowing interface, rave flyer, liquid chrome, motion-blur CD cover and blue-flash digicam. Each has its own grade and elements.',
     controls: [
-      { id: 'tint', label: 'Colour', type: 'chips', def: 'ice', options: [['ice', 'Ice blue'], ['uv', 'Ultraviolet'], ['chrome', 'Chrome'], ['acid', 'Acid']] },
+      { id: 'look', label: 'Kind', type: 'chips', def: 'interface', options: [['interface', 'Interface'], ['rave', 'Rave flyer'], ['liquid', 'Liquid chrome'], ['blur', 'Y2K blur'], ['digicam', 'Digicam']] },
+      { id: 'tint', label: 'Colour', type: 'chips', def: 'ice', looks: ['interface', 'blur'], options: [['ice', 'Ice blue'], ['uv', 'Ultraviolet'], ['chrome', 'Chrome'], ['acid', 'Acid']] },
       { id: 'glow', label: 'Glow', type: 'range', def: 55 },
       { id: 'title', label: 'Title', type: 'text', def: '', placeholder: 'CYBER' },
-      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['title', 'Chrome title'], ['stars', 'Sparkles'], ['orbit', 'Orbit rings'], ['ui', 'Interface'], ['eq', 'Equaliser'],
-        ['glow', 'Bloom'], ['aberr', 'Colour split'], ['scan', 'Scanlines'], ['grain', 'Grain']] },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['title', 'Title'], ['glow', 'Bloom'], ['aberr', 'Colour split'], ['grain', 'Grain']],
+        byLook: {
+          interface: [['stars', 'Sparkles'], ['orbit', 'Orbit rings'], ['ui', 'Interface'], ['eq', 'Equaliser'], ['scan', 'Scanlines']],
+          rave: [['orbit', 'Logo ring'], ['shards', 'Chrome shards'], ['text', 'Fine print'], ['eq', 'Pixel bars'], ['stars', 'Sparkles']],
+          liquid: [['band', 'Colour block'], ['burst', 'Starburst'], ['sticker', 'Barcode sticker'], ['text', 'Fine print'], ['stars', 'Sparkles']],
+          blur: [['orbit', 'Swoosh'], ['tracks', 'Tracklist'], ['text', 'Fine print'], ['scan', 'Scanlines']],
+          digicam: [['hud', 'Camera screen'], ['focus', 'Focus box'], ['stars', 'Sparkles']],
+        } },
     ] },
   { key: 'retro', label: 'Retro', mode: 'normal', opacity: 1,
     blurb: 'Pop-culture camera looks: VHS tape, Y2K digicam, disposable flash, glitch, 3D glasses, pixel dither and film strip.',
@@ -1265,81 +1272,214 @@ function chromeFill(x, y0, y1) {
   [[0, '#ffffff'], [0.32, '#b4cbea'], [0.5, '#1b2c58'], [0.56, '#4d6d9e'], [0.8, '#eef6ff'], [1, '#8ba7cd']].forEach(([s, c]) => g.addColorStop(s, c));
   return g;
 }
+const CY_WORDS = ['DREAM', 'SIGNAL', 'NEON', 'ORBIT', 'PULSE', 'ECHO', 'VAPOR', 'SPRAY', 'SURGE', 'LIQUID', 'STATIC', 'HALO', 'NOVA', 'DRIFT'];
+function raveFill(x, y0, y1) {                 // the rave-flyer chrome: hot top, white horizon, deep blue base
+  const g = x.createLinearGradient(0, y0, 0, y1);
+  [[0, '#fff2c4'], [0.25, '#ff5a2e'], [0.47, '#ffffff'], [0.53, '#1d2f9e'], [0.8, '#4d8cff'], [1, '#d6ecff']].forEach(([s, c]) => g.addColorStop(s, c));
+  return g;
+}
+function shard(x, cx, cy, R, n, rand, fill) {  // a spiky chrome burst of long thin blades
+  for (let i = 0; i < n; i++) {
+    const a = rand() * 6.283, len = R * (0.35 + rand() * 0.65), wd = R * (0.03 + rand() * 0.05), px = -Math.sin(a) * wd, py = Math.cos(a) * wd;
+    x.beginPath(); x.moveTo(cx + px, cy + py); x.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len); x.lineTo(cx - px, cy - py); x.closePath();
+    x.fillStyle = fill(cy + Math.sin(a) * len); x.fill(); x.strokeStyle = 'rgba(10,20,60,.55)'; x.lineWidth = Math.max(1, R * 0.006); x.stroke();
+  }
+}
 function cyber({ src, srcW, srcH, W, H, rand, thumb, o, A, name }) {
-  const T = CYBER_TINT[o.tint] || CYBER_TINT.ice, sw = srcW || src.width, sh = srcH || src.height, glowAmt = o.glow / 100;
+  const look = o.look || 'interface', T = CYBER_TINT[o.tint] || CYBER_TINT.ice, sw = srcW || src.width, sh = srcH || src.height, glowAmt = o.glow / 100;
   const k = Math.min(1, (thumb ? 256 : 1400) / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
   const wc = canvas(w, h), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high'; wx.drawImage(src, 0, 0, sw, sh, 0, 0, w, h);
   const img = wx.getImageData(0, 0, w, h), d = img.data, s = new Uint8ClampedArray(d);
-  const split = on(o, 'aberr') ? Math.max(1, Math.round(w * 0.0025)) : 0, cl = v => v < 0 ? 0 : v >= w ? w - 1 : v;
-  // the grade: contrast, shadows pushed into the tint, highlights to icy white, a little of the photo's own colour kept
+  const split = on(o, 'aberr') ? Math.max(1, Math.round(w * (look === 'blur' ? 0.008 : 0.0025))) : 0, cl = v => v < 0 ? 0 : v >= w ? w - 1 : v;
   const hl = canvas(w, h), hx = hl.getContext('2d'), hi = hx.createImageData(w, h), hd = hi.data;
+  const glowCol = look === 'rave' ? [255, 236, 214] : look === 'liquid' ? [200, 225, 255] : look === 'digicam' ? [225, 238, 255] : T.hi;
+  const mix = (a0, b0, t) => a0 + (b0 - a0) * t;
   for (let y = 0; y < h; y++) for (let x0 = 0; x0 < w; x0++) {
-    const i = y * w + x0, p = i * 4, pr = (y * w + cl(x0 + split)) * 4, pb = (y * w + cl(x0 - split)) * 4;
-    const r = s[pr], g = s[p + 1], b = s[pb + 2], L = r * 0.299 + g * 0.587 + b * 0.114, l = clamp((L / 255 - 0.5) * 1.5 + 0.5);
+    const p = (y * w + x0) * 4, pr = (y * w + cl(x0 + split)) * 4, pb = (y * w + cl(x0 - split)) * 4;
+    const rgb = [s[pr], s[p + 1], s[pb + 2]], L = rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114, l = clamp((L / 255 - 0.5) * 1.5 + 0.5), gr = on(o, 'grain') ? (Math.random() - 0.5) * 22 : 0;
     for (let c = 0; c < 3; c++) {
-      const tone = T.sh[c] + (T.hi[c] - T.sh[c]) * l, own = l * 255 + ([r, g, b][c] - L) * T.sat;
-      d[p + c] = tone * 0.58 + own * 0.42 + (on(o, 'grain') ? (Math.random() - 0.5) * 22 : 0);
+      let v;
+      if (look === 'rave') v = 34 + (L + (rgb[c] - L) * 1.3) * 0.86, v = v * 0.86 + [246, 238, 222][c] * 0.14;
+      else if (look === 'liquid') { const lo = [8, 26, 128], md = [36, 104, 236], hi2 = [236, 246, 255]; const tone = l < 0.5 ? mix(lo[c], md[c], l * 2) : mix(md[c], hi2[c], l * 2 - 1); v = tone * 0.7 + (L + (rgb[c] - L) * 1.2) * 0.3; }
+      else if (look === 'blur') v = (l * 255 + (rgb[c] - L) * 1.4) * 0.86 + T.sh[c] * 0.14 + T.hi[c] * 0.1 * l;
+      else if (look === 'digicam') v = (L + (rgb[c] - L) * 0.9) * 1.1 + 20 + [-10, 2, 18][c] * (0.4 + l);
+      else { const tone = T.sh[c] + (T.hi[c] - T.sh[c]) * l, own = l * 255 + (rgb[c] - L) * T.sat; v = tone * 0.58 + own * 0.42; }
+      d[p + c] = v + gr;
     }
-    const bloom = clamp((l - 0.75) / 0.25);
-    hd[p] = T.hi[0]; hd[p + 1] = T.hi[1]; hd[p + 2] = T.hi[2]; hd[p + 3] = bloom * 255;
+    const bloom = clamp((l - (look === 'digicam' ? 0.65 : 0.75)) / 0.25);
+    hd[p] = glowCol[0]; hd[p + 1] = glowCol[1]; hd[p + 2] = glowCol[2]; hd[p + 3] = bloom * 255;
   }
   wx.putImageData(img, 0, 0); hx.putImageData(hi, 0, 0);
   const out = canvas(W, H), x = out.getContext('2d'), u = Math.min(W, H) / 100;
   x.imageSmoothingQuality = 'high'; x.drawImage(wc, 0, 0, W, H);
-  if (on(o, 'glow') && glowAmt > 0) {           // bloom: the highlights, shrunk and scaled back up soft
+  if (look === 'blur') {                          // a sideways motion smear over a sharp core
+    x.save(); x.globalAlpha = 0.14; for (let i = 1; i <= 5; i++) { x.drawImage(wc, i * u * 0.7, 0, W, H); x.drawImage(wc, -i * u * 0.7, 0, W, H); } x.restore();
+    const sb = A?.regions?.[0] || { x0: 0.3, y0: 0.25, x1: 0.7, y1: 0.8 }, core = canvas(W, H), cx2 = core.getContext('2d');
+    cx2.drawImage(wc, 0, 0, W, H); cx2.globalCompositeOperation = 'destination-in';
+    const cxm = (sb.x0 + sb.x1) / 2 * W, cym = (sb.y0 + sb.y1) / 2 * H, cr = Math.max((sb.x1 - sb.x0) * W, (sb.y1 - sb.y0) * H) * 0.7;
+    const rg = cx2.createRadialGradient(cxm, cym, cr * 0.35, cxm, cym, cr); rg.addColorStop(0, '#000'); rg.addColorStop(1, 'rgba(0,0,0,0)'); cx2.fillStyle = rg; cx2.fillRect(0, 0, W, H);
+    x.drawImage(core, 0, 0);
+  }
+  if (on(o, 'glow') && glowAmt > 0) {
     const sm = canvas(Math.max(4, w / 14), Math.max(4, h / 14)), smx = sm.getContext('2d'); smx.imageSmoothingQuality = 'high'; smx.drawImage(hl, 0, 0, sm.width, sm.height);
     x.save(); x.globalCompositeOperation = 'screen'; x.globalAlpha = 0.2 + glowAmt * 0.5; x.drawImage(sm, 0, 0, W, H); x.globalAlpha = glowAmt * 0.3; x.drawImage(hl, 0, 0, W, H); x.restore();
   }
-  if (on(o, 'scan')) { x.fillStyle = 'rgba(0,10,40,.10)'; for (let y = 0; y < H; y += Math.max(3, u * 0.5)) x.fillRect(0, y, W, Math.max(1, u * 0.14)); }
+  if (look === 'digicam') {                       // on-camera flash: bright centre, falling off to the corners
+    const g = x.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H / 2, Math.hypot(W, H) * 0.6);
+    g.addColorStop(0, 'rgba(255,255,255,.10)'); g.addColorStop(0.55, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,10,40,.42)'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  }
+  if (look === 'interface' || look === 'blur') ghost(x, !on(o, 'scan'), () => { x.fillStyle = 'rgba(0,10,40,.10)'; for (let y = 0; y < H; y += Math.max(3, u * 0.5)) x.fillRect(0, y, W, Math.max(1, u * 0.14)); });
 
-  const ui = T.ui, lw = Math.max(1, u * 0.16), m = u * 4, now = new Date();
+  const ui = look === 'digicam' ? '#f4f8ff' : T.ui, lw = Math.max(1, u * 0.16), m = u * 4, now = new Date();
   const topQuiet = !A || salAt(A, 0.5, 0.14) <= salAt(A, 0.5, 0.86);
   const title = ((o.title || '').trim() || 'CYBER').toUpperCase().slice(0, 14);
-  const ty = topQuiet ? H * 0.17 : H * 0.83;
+  const ty = topQuiet ? H * 0.17 : H * 0.83, pick = a0 => a0[rand() * a0.length | 0];
+  const subj = A?.regions?.[0] || { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.8 };
+  const yy = String(now.getFullYear()).slice(2), mo = String(now.getMonth() + 1).padStart(2, '0'), dd = String(now.getDate()).padStart(2, '0');
+  const code = (rand() * 0xffff | 0).toString(16).toUpperCase().padStart(4, '0');
   x.lineJoin = 'round';
-  ghost(x, !on(o, 'orbit'), () => {             // orbit rings swept around the title
-    x.strokeStyle = ui; x.lineWidth = lw * 1.4; x.shadowColor = T.glow; x.shadowBlur = u * 1.2;
-    for (let k2 = 0; k2 < 2; k2++) { x.beginPath(); x.ellipse(W / 2 + (rand() - 0.5) * u * 6, ty, W * (0.38 + k2 * 0.06), H * (0.06 + k2 * 0.02), -0.12 + rand() * 0.08, 0, 6.29); x.stroke(); }
-    x.shadowBlur = 0;
-  });
-  ghost(x, !on(o, 'title'), () => {             // a chrome Y2K wordmark
-    let fs = u * 18; x.font = `italic 900 ${fs}px ${SANS}`;
-    const tw = x.measureText(title).width; if (tw > W * 0.86) { fs *= W * 0.86 / tw; x.font = `italic 900 ${fs}px ${SANS}`; }
-    x.save(); x.translate(W / 2, ty); x.transform(1, 0, -0.12, 1, 0, 0); x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.shadowColor = T.glow; x.shadowBlur = u * 2.5; x.lineWidth = fs * 0.09; x.strokeStyle = '#0a1540'; x.strokeText(title, 0, 0); x.shadowBlur = 0;
-    x.fillStyle = chromeFill(x, -fs * 0.45, fs * 0.45); x.fillText(title, 0, 0);
-    x.lineWidth = Math.max(1, fs * 0.012); x.strokeStyle = 'rgba(255,255,255,.85)'; x.strokeText(title, 0, 0);
-    x.restore();
-  });
-  ghost(x, !on(o, 'stars'), () => {             // sparkles in the quiet areas, one big one by the title
-    sparkle(x, W / 2 + W * 0.36 * (rand() < 0.5 ? -1 : 1), ty - u * 7, u * 6, chromeFill(x, ty - u * 13, ty - u));
-    for (let n = 0; n < 7; n++) {
-      for (let t = 0; t < 30; t++) {
-        const fx = 0.06 + rand() * 0.88, fy = 0.06 + rand() * 0.88;
-        if (A && salAt(A, fx, fy) > 0.5) continue;
+  const fitFont = (txt, fs, maxW, style) => { x.font = `${style} ${fs}px ${SANS}`; const tw = x.measureText(txt).width; if (tw > maxW) { fs *= maxW / tw; x.font = `${style} ${fs}px ${SANS}`; } return fs; };
+  const finePrint = (x0, y0, align) => {        // tiny event-flyer type: a presenter line, a dated headline, columns of small words
+    x.fillStyle = look === 'rave' ? '#1d2f9e' : look === 'liquid' ? '#ffffff' : ui; x.textAlign = align; x.textBaseline = 'top';
+    x.font = `600 ${u * 1.4}px ${MONO}`; x.fillText(`${pick(CY_WORDS)} ${pick(CY_WORDS)} PRESENTS`, x0, y0);
+    x.font = `800 ${u * 3}px ${SANS}`; x.fillText(`${title} ${1 + (rand() * 3 | 0)} : ${mo}.${dd}.${yy}`, x0, y0 + u * 2);
+    x.font = `500 ${u * 1.15}px ${MONO}`;
+    for (let i = 0; i < 4; i++) x.fillText(Array.from({ length: 5 }, () => pick(CY_WORDS)).join(' · '), x0, y0 + u * (6 + i * 1.6));
+    x.textAlign = 'left';
+  };
+  const eqBars = pixel => {
+    const n = 48, bw = (W - m * 2) / n, base = H - m - u * 1.5;
+    x.globalAlpha = 0.85;
+    for (let i = 0; i < n; i++) {
+      const hgt = u * (0.6 + Math.abs(Math.sin(i * 0.37 + rand() * 0.9)) * 3.4 * rand());
+      for (let y2 = 0, j = 0; y2 < hgt; y2 += u * 0.55, j++) { x.fillStyle = pixel ? `hsl(${235 - j * 9},85%,${48 + j * 5}%)` : ui; x.fillRect(m + i * bw + bw * 0.15, base - y2, bw * 0.7, u * 0.35); }
+    }
+    x.globalAlpha = 1;
+  };
+
+  if (look === 'interface') {
+    ghost(x, !on(o, 'orbit'), () => {
+      x.strokeStyle = ui; x.lineWidth = lw * 1.4; x.shadowColor = T.glow; x.shadowBlur = u * 1.2;
+      for (let k2 = 0; k2 < 2; k2++) { x.beginPath(); x.ellipse(W / 2 + (rand() - 0.5) * u * 6, ty, W * (0.38 + k2 * 0.06), H * (0.06 + k2 * 0.02), -0.12 + rand() * 0.08, 0, 6.29); x.stroke(); }
+      x.shadowBlur = 0;
+    });
+    ghost(x, !on(o, 'title'), () => {
+      const fs = fitFont(title, u * 18, W * 0.86, 'italic 900');
+      x.save(); x.translate(W / 2, ty); x.transform(1, 0, -0.12, 1, 0, 0); x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.shadowColor = T.glow; x.shadowBlur = u * 2.5; x.lineWidth = fs * 0.09; x.strokeStyle = '#0a1540'; x.strokeText(title, 0, 0); x.shadowBlur = 0;
+      x.fillStyle = chromeFill(x, -fs * 0.45, fs * 0.45); x.fillText(title, 0, 0);
+      x.lineWidth = Math.max(1, fs * 0.012); x.strokeStyle = 'rgba(255,255,255,.85)'; x.strokeText(title, 0, 0); x.restore();
+    });
+    ghost(x, !on(o, 'stars'), () => {
+      sparkle(x, W / 2 + W * 0.36 * (rand() < 0.5 ? -1 : 1), ty - u * 7, u * 6, chromeFill(x, ty - u * 13, ty - u));
+      for (let n = 0; n < 7; n++) for (let t = 0; t < 30; t++) {
+        const fx = 0.06 + rand() * 0.88, fy = 0.06 + rand() * 0.88; if (A && salAt(A, fx, fy) > 0.5) continue;
         const r = u * (1 + rand() * 3); x.shadowColor = T.glow; x.shadowBlur = r; sparkle(x, fx * W, fy * H, r, '#ffffff'); x.shadowBlur = 0; break;
       }
-    }
-  });
-  ghost(x, !on(o, 'ui'), () => {                // thin interface chrome: brackets, labels, pills, a barcode
-    x.strokeStyle = ui; x.fillStyle = ui; x.lineWidth = lw; x.font = `500 ${u * 1.3}px ${MONO}`; x.textBaseline = 'top';
-    const L2 = u * 4; x.beginPath();
-    for (const [cx, cy, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) { x.moveTo(cx + sx * L2, cy); x.lineTo(cx, cy); x.lineTo(cx, cy + sy * L2); }
-    x.stroke();
-    const code = (rand() * 0xffff | 0).toString(16).toUpperCase().padStart(4, '0');
-    x.fillText(`SYS.${code} // ONLINE`, m + u * 1.5, m + u * 1.2);
-    x.textAlign = 'right'; x.fillText(`V${(1 + rand() * 8).toFixed(1)} · ©${now.getFullYear()}`, W - m - u * 1.5, m + u * 1.2); x.textAlign = 'left';
-    const side = topQuiet ? H - m - u * 9 : m + u * 4;
-    ['LINK', 'SYNC', 'DREAM'].forEach((t, i) => { const px = m + u * 1.5 + i * u * 9; x.beginPath(); x.roundRect(px, side, u * 8, u * 2.6, u * 1.3); x.stroke(); x.textAlign = 'center'; x.fillText(t, px + u * 4, side + u * 0.6); x.textAlign = 'left'; });
-    let bx = W - m - u * 14; const by = side; while (bx < W - m - u * 1.5) { const bw = lw * (1 + (rand() * 3 | 0)); if (rand() < 0.6) x.fillRect(bx, by, bw, u * 2.6); bx += bw + lw * 1.5; }
-    x.beginPath(); x.arc(W - m - u * 2, H / 2, u * 1.6, 0, 6.29); x.moveTo(W - m - u * 4.5, H / 2); x.lineTo(W - m + u * 0.5, H / 2); x.moveTo(W - m - u * 2, H / 2 - u * 2.5); x.lineTo(W - m - u * 2, H / 2 + u * 2.5); x.stroke();
-  });
-  ghost(x, !on(o, 'eq'), () => {                // equaliser bars along the bottom edge
-    const n = 48, bw = (W - m * 2) / n, base = H - m - u * 1.5;
-    x.fillStyle = ui; x.globalAlpha = 0.85;
-    for (let i = 0; i < n; i++) { const hgt = u * (0.6 + Math.abs(Math.sin(i * 0.37 + rand() * 0.9)) * 3.4 * rand()); for (let yy = 0; yy < hgt; yy += u * 0.55) x.fillRect(m + i * bw + bw * 0.15, base - yy, bw * 0.7, u * 0.35); }
-    x.globalAlpha = 1;
-  });
+    });
+    ghost(x, !on(o, 'ui'), () => {
+      x.strokeStyle = ui; x.fillStyle = ui; x.lineWidth = lw; x.font = `500 ${u * 1.3}px ${MONO}`; x.textBaseline = 'top';
+      const L2 = u * 4; x.beginPath();
+      for (const [cx, cy, sx, sy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) { x.moveTo(cx + sx * L2, cy); x.lineTo(cx, cy); x.lineTo(cx, cy + sy * L2); }
+      x.stroke();
+      x.fillText(`SYS.${code} // ONLINE`, m + u * 1.5, m + u * 1.2);
+      x.textAlign = 'right'; x.fillText(`V${(1 + rand() * 8).toFixed(1)} · ©${now.getFullYear()}`, W - m - u * 1.5, m + u * 1.2); x.textAlign = 'left';
+      const side = topQuiet ? H - m - u * 9 : m + u * 4;
+      ['LINK', 'SYNC', 'DREAM'].forEach((t, i) => { const px = m + u * 1.5 + i * u * 9; x.beginPath(); x.roundRect(px, side, u * 8, u * 2.6, u * 1.3); x.stroke(); x.textAlign = 'center'; x.fillText(t, px + u * 4, side + u * 0.6); x.textAlign = 'left'; });
+      let bx = W - m - u * 14; const by = side; while (bx < W - m - u * 1.5) { const bw = lw * (1 + (rand() * 3 | 0)); if (rand() < 0.6) x.fillRect(bx, by, bw, u * 2.6); bx += bw + lw * 1.5; }
+      x.beginPath(); x.arc(W - m - u * 2, H / 2, u * 1.6, 0, 6.29); x.moveTo(W - m - u * 4.5, H / 2); x.lineTo(W - m + u * 0.5, H / 2); x.moveTo(W - m - u * 2, H / 2 - u * 2.5); x.lineTo(W - m - u * 2, H / 2 + u * 2.5); x.stroke();
+    });
+    ghost(x, !on(o, 'eq'), () => eqBars(false));
+  }
+
+  if (look === 'rave') {                          // Y2K rave flyer: fine print up top, a huge hot-chrome logo, shards, pixel bars
+    const ly = topQuiet ? H * 0.3 : H * 0.66, left = (subj.x0 + subj.x1) / 2 > 0.5;
+    ghost(x, !on(o, 'shards'), () => { shard(x, left ? W * 0.08 : W * 0.92, ly + u * 4, u * 26, 26, rand, y => raveFill(x, y - u * 20, y + u * 20)); shard(x, left ? W * 0.95 : W * 0.05, topQuiet ? H * 0.9 : H * 0.1, u * 18, 16, rand, y => chromeFill(x, y - u * 12, y + u * 12)); });
+    ghost(x, !on(o, 'text'), () => finePrint(m, m, 'left'));
+    ghost(x, !on(o, 'orbit'), () => { x.lineWidth = u * 1.4; x.strokeStyle = raveFill(x, ly - u * 8, ly + u * 8); x.beginPath(); x.ellipse(W * 0.5, ly, W * 0.44, u * 9, -0.08, 0, 6.29); x.stroke(); x.lineWidth = lw; x.strokeStyle = '#0a1540'; x.stroke(); });
+    ghost(x, !on(o, 'title'), () => {
+      const fs = fitFont(title, u * 22, W * 0.9, 'italic 900');
+      x.save(); x.translate(W / 2, ly); x.transform(1, 0, -0.18, 1, 0, 0); x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.lineWidth = fs * 0.14; x.strokeStyle = '#0a1540'; x.strokeText(title, 0, 0);
+      x.fillStyle = raveFill(x, -fs * 0.45, fs * 0.45); x.fillText(title, 0, 0);
+      x.lineWidth = Math.max(1, fs * 0.015); x.strokeStyle = 'rgba(255,255,255,.9)'; x.strokeText(title, 0, 0); x.restore();
+    });
+    ghost(x, !on(o, 'eq'), () => eqBars(true));
+    ghost(x, !on(o, 'stars'), () => { for (let n = 0; n < 4; n++) { const r = u * (2 + rand() * 4); sparkle(x, (0.1 + rand() * 0.8) * W, (0.1 + rand() * 0.8) * H, r, chromeFill(x, 0, H)); } });
+  }
+
+  if (look === 'liquid') {                        // liquid chrome: deep blue, a yellow block, bubbly chrome lettering, a barcode sticker
+    const ly = topQuiet ? H * 0.22 : H * 0.78, fsz = Math.min(u * 20, W * 0.9 / Math.max(3, title.length * 0.62));
+    ghost(x, !on(o, 'band'), () => { x.fillStyle = '#f6d70e'; x.fillRect(m * 1.4, ly - fsz * 0.62, W - m * 2.8, fsz * 1.24); x.fillStyle = '#0b1a66'; x.font = `600 ${u * 1.2}px ${MONO}`; x.textBaseline = 'top'; x.fillText(`${pick(CY_WORDS)}  ·  ${pick(CY_WORDS)}  ·  ${mo}/${dd}`, m * 1.4 + u, ly + fsz * 0.62 + u * 0.6); });
+    ghost(x, !on(o, 'burst'), () => {
+      x.font = `900 ${fsz}px ${SANS}`; const half = x.measureText(title.toLowerCase()).width / 2;
+      const bx = W / 2 + (rand() < 0.5 ? -1 : 1) * Math.min(half + fsz * 0.1, W / 2 - m * 2), by = ly - fsz * 0.45, R = u * 8; x.beginPath();
+      for (let k2 = 0; k2 < 22; k2++) { const a0 = k2 / 22 * 6.283, rr = k2 % 2 ? R * 0.45 : R * (0.8 + rand() * 0.4); x.lineTo(bx + Math.cos(a0) * rr, by + Math.sin(a0) * rr); }
+      x.closePath(); x.fillStyle = '#ffffff'; x.fill();
+    });
+    ghost(x, !on(o, 'title'), () => {
+      const t = title.toLowerCase(); x.font = `900 ${fsz}px ${SANS}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.lineWidth = fsz * 0.34; x.strokeStyle = '#0a1a5c'; x.strokeText(t, W / 2, ly + fsz * 0.03);
+      x.lineWidth = fsz * 0.26; x.strokeStyle = chromeFill(x, ly - fsz * 0.6, ly + fsz * 0.6); x.strokeText(t, W / 2, ly);
+      x.fillStyle = chromeFill(x, ly - fsz * 0.5, ly + fsz * 0.5); x.fillText(t, W / 2, ly);
+      x.lineWidth = Math.max(1, fsz * 0.03); x.strokeStyle = 'rgba(255,255,255,.95)'; x.strokeText(t, W / 2 - fsz * 0.02, ly - fsz * 0.04); x.textAlign = 'left';
+    });
+    ghost(x, !on(o, 'text'), () => finePrint(W - m, topQuiet ? H - m - u * 13 : m, 'right'));
+    ghost(x, !on(o, 'sticker'), () => {
+      const sw2 = u * 24, sh2 = u * 9, sx = (subj.x0 + subj.x1) / 2 > 0.5 ? m : W - m - sw2, sy = topQuiet ? H - m - sh2 - u * 15 : H - m - sh2;
+      x.save(); x.translate(sx + sw2 / 2, sy + sh2 / 2); x.rotate((rand() - 0.5) * 0.08); x.fillStyle = '#f6d70e'; x.fillRect(-sw2 / 2, -sh2 / 2, sw2, sh2);
+      x.fillStyle = '#111'; let bx = -sw2 / 2 + u; while (bx < -u) { const bw = u * (0.15 + rand() * 0.4); if (rand() < 0.65) x.fillRect(bx, -sh2 / 2 + u, bw, sh2 - u * 3); bx += bw + u * 0.2; }
+      x.font = `700 ${u * 1.6}px ${MONO}`; x.textBaseline = 'top'; x.fillText(`No.${code}`, u * 0.5, -sh2 / 2 + u); x.font = `500 ${u * 1.1}px ${MONO}`;
+      x.fillText(`${pick(CY_WORDS)} ${yy}`, u * 0.5, -sh2 / 2 + u * 3.6); x.fillText('©' + now.getFullYear(), -sw2 / 2 + u, sh2 / 2 - u * 1.7); x.restore();
+    });
+    ghost(x, !on(o, 'stars'), () => { for (let n = 0; n < 5; n++) { const r = u * (1 + rand() * 2.5); sparkle(x, (0.08 + rand() * 0.84) * W, (0.08 + rand() * 0.84) * H, r, '#ffffff'); } });
+  }
+
+  if (look === 'blur') {                          // Y2K CD cover: a swoosh lozenge logo, a tracklist with pill tags
+    const ly = topQuiet ? H * 0.3 : H * 0.62, lx = W * (0.36 + rand() * 0.1), rx = Math.min(W * 0.34, u * 34), ry = u * 9;
+    ghost(x, !on(o, 'orbit'), () => {
+      x.save(); x.translate(lx, ly); x.rotate(-0.14);
+      const g = x.createLinearGradient(0, -ry, 0, ry); g.addColorStop(0, '#e8f6ff'); g.addColorStop(0.5, '#7cc4ff'); g.addColorStop(1, '#2b6fd8');
+      x.fillStyle = g; x.beginPath(); x.ellipse(0, 0, rx, ry, 0, 0, 6.29); x.fill(); x.lineWidth = u * 0.5; x.strokeStyle = '#ffffff'; x.stroke();
+      x.lineWidth = u * 1.1; x.beginPath(); x.ellipse(rx * 0.08, ry * 0.25, rx * 1.08, ry * 1.25, 0, 3.6, 6.0); x.stroke(); x.restore();
+    });
+    ghost(x, !on(o, 'title'), () => {
+      const fs = fitFont(title, u * 12, rx * 1.6, 'italic 900');
+      x.save(); x.translate(lx, ly); x.rotate(-0.14); x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.lineWidth = fs * 0.12; x.strokeStyle = '#123a8c'; x.strokeText(title, 0, 0); x.fillStyle = '#ffffff'; x.fillText(title, 0, 0); x.restore();
+    });
+    ghost(x, !on(o, 'tracks'), () => {
+      const x0 = W * 0.56, y0 = ly + ry + u * 3; x.font = `600 ${u * 1.5}px ${MONO}`; x.textBaseline = 'middle';
+      for (let i = 0; i < 3; i++) {
+        const yy2 = y0 + i * u * 3.4; x.fillStyle = '#ffffff'; x.beginPath(); x.roundRect(x0, yy2 - u * 1.2, u * 7, u * 2.4, u * 1.2); x.fill();
+        x.fillStyle = '#123a8c'; x.textAlign = 'center'; x.fillText(`D1.0${i + 1}`, x0 + u * 3.5, yy2); x.textAlign = 'left';
+        x.fillStyle = '#ffffff'; x.fillText(`${pick(CY_WORDS)}  ✕  ${pick(CY_WORDS)}`, x0 + u * 8.5, yy2);
+      }
+    });
+    ghost(x, !on(o, 'text'), () => { x.fillStyle = ui; x.font = `600 ${u * 1.3}px ${MONO}`; x.textBaseline = 'top'; x.textAlign = 'right'; x.fillText(`● 20${yy}`, W - m, m); x.fillText(`${1 + (rand() * 4 | 0)}/4`, W - m, m + u * 2); x.textAlign = 'left'; });
+  }
+
+  if (look === 'digicam') {                       // early digital camera: the LCD screen overlay, a focus box on the subject, a chrome sticker
+    ghost(x, !on(o, 'hud'), () => {
+      x.fillStyle = ui; x.strokeStyle = ui; x.lineWidth = lw; x.font = `600 ${u * 2}px ${MONO}`; x.textBaseline = 'middle';
+      x.strokeRect(m, m, u * 5, u * 2.4); x.fillRect(m + u * 5, m + u * 0.7, u * 0.5, u * 1); x.fillRect(m + u * 0.4, m + u * 0.4, u * (1.2 + rand() * 3), u * 1.6);
+      x.textAlign = 'right'; x.fillText(`[ ${10 + (rand() * 80 | 0)} ]  3M`, W - m, m + u * 1.2);
+      x.fillStyle = '#ff9a2e'; x.fillText(`20${yy}.${mo}.${dd}  ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`, W - m, H - m - u);
+      x.fillStyle = ui; x.textAlign = 'left'; x.fillText('ISO 400  ⚡AUTO', m, H - m - u);
+    });
+    ghost(x, !on(o, 'focus'), () => {
+      const fx0 = subj.x0 * W, fy0 = subj.y0 * H, fx1 = subj.x1 * W, fy1 = Math.min(subj.y1, subj.y0 + (subj.y1 - subj.y0) * 0.5) * H, c0 = u * 3;
+      x.strokeStyle = '#7dff8a'; x.lineWidth = lw * 1.6; x.beginPath();
+      for (const [cx, cy, sx, sy] of [[fx0, fy0, 1, 1], [fx1, fy0, -1, 1], [fx0, fy1, 1, -1], [fx1, fy1, -1, -1]]) { x.moveTo(cx + sx * c0, cy); x.lineTo(cx, cy); x.lineTo(cx, cy + sy * c0); }
+      x.stroke();
+    });
+    ghost(x, !on(o, 'title'), () => {
+      const fs = u * 3.2; x.font = `italic 900 ${fs}px ${SANS}`; const tw = x.measureText(title).width + u * 4, px = m, py = H - m - u * 8;
+      x.fillStyle = chromeFill(x, py, py + fs * 1.6); x.beginPath(); x.roundRect(px, py, tw, fs * 1.6, fs * 0.8); x.fill(); x.strokeStyle = '#0a1540'; x.lineWidth = lw; x.stroke();
+      x.fillStyle = '#0a1540'; x.textBaseline = 'middle'; x.fillText(title, px + u * 2, py + fs * 0.82);
+    });
+    ghost(x, !on(o, 'stars'), () => { for (let n = 0; n < 4; n++) { const r = u * (1 + rand() * 2); x.shadowColor = '#cfe3ff'; x.shadowBlur = r; sparkle(x, (0.1 + rand() * 0.8) * W, (0.1 + rand() * 0.8) * H, r, '#ffffff'); x.shadowBlur = 0; } });
+  }
   return out;
 }
 
