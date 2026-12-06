@@ -38,27 +38,31 @@ export const STYLES = [
       { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['dots', 'Dots'], ['ink', 'Ink lines'], ['caption', 'Caption box'], ['burst', 'Burst'], ['bubble', 'Speech bubble']] },
     ] },
   { key: 'vapor', label: 'Vaporwave', mode: 'normal', opacity: 1,
-    blurb: 'Vaporwave: a pink-to-cyan grade, a striped sunset sun, a neon perspective grid and wide-spaced lettering.',
+    blurb: 'Vaporwave in four kinds: the classic pink-to-cyan grade, an outrun night drive, a soft pastel mall and a worn VHS tape. The photo is levelled and relit first.',
     controls: [
+      { id: 'look', label: 'Kind', type: 'chips', def: 'classic', options: [['classic', 'Classic'], ['outrun', 'Outrun'], ['pastel', 'Pastel'], ['vhs', 'VHS tape']] },
       { id: 'amount', label: 'Colour', type: 'range', def: 70 },
       { id: 'title', label: 'Title', type: 'text', def: '', placeholder: 'AESTHETIC' },
-      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['sun', 'Sunset sun'], ['grid', 'Neon grid'], ['title', 'Title'], ['glitch', 'Glitch bands'], ['scan', 'Scanlines']] },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['title', 'Title'], ['glitch', 'Glitch bands'], ['scan', 'Scanlines']],
+        byLook: { classic: [['sun', 'Sunset sun'], ['grid', 'Neon grid']], outrun: [['sun', 'Horizon sun'], ['grid', 'Laser grid']], pastel: [['sun', 'Soft sun'], ['grid', 'Grid floor']], vhs: [['osd', 'Tape display'], ['tracking', 'Tracking lines']] } },
     ] },
   { key: 'cover', label: 'Magazine', mode: 'normal', opacity: 1,
-    blurb: 'Turns the photo into a magazine cover: masthead, issue line, cover lines beside your subject, a badge and a barcode.',
+    blurb: 'A magazine cover that reads the photo first: it levels and relights it, softens the background behind your subject, picks the accent from the photo and writes cover lines to match what it sees.',
     controls: [
-      { id: 'look', label: 'Kind', type: 'chips', def: 'fashion', options: [['fashion', 'Fashion'], ['bold', 'Bold'], ['minimal', 'Minimal']] },
+      { id: 'look', label: 'Kind', type: 'chips', def: 'fashion', options: [['fashion', 'Fashion'], ['bold', 'Tabloid'], ['minimal', 'Minimal'], ['noir', 'Noir'], ['indie', 'Indie zine'], ['news', 'News weekly']] },
       { id: 'title', label: 'Masthead', type: 'text', def: '', placeholder: 'MOTTLE' },
       { id: 'headline', label: 'Headline', type: 'text', def: '', placeholder: 'THE NEW ERA' },
-      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['masthead', 'Masthead'], ['issue', 'Issue line'], ['lines', 'Cover lines'], ['headline', 'Headline'], ['badge', 'Badge'], ['barcode', 'Barcode']] },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['masthead', 'Masthead'], ['issue', 'Issue line'], ['lines', 'Cover lines'], ['headline', 'Headline'], ['badge', 'Badge'], ['barcode', 'Barcode']],
+        byLook: { news: [['border', 'Border']] } },
     ] },
   { key: 'poster', label: 'Movie poster', mode: 'normal', opacity: 1,
-    blurb: 'A film poster: a cinematic grade, the title in the quiet part of the frame, a tagline, festival laurels and the credits block.',
+    blurb: 'A film poster graded for its genre: the photo is levelled and relit around your subject, then given the genre\'s colour, title type, tagline, laurels and credits.',
     controls: [
-      { id: 'look', label: 'Kind', type: 'chips', def: 'blockbuster', options: [['blockbuster', 'Blockbuster'], ['indie', 'Indie'], ['horror', 'Horror']] },
+      { id: 'look', label: 'Kind', type: 'chips', def: 'blockbuster', options: [['blockbuster', 'Blockbuster'], ['indie', 'Indie'], ['horror', 'Horror'], ['thriller', 'Thriller'], ['scifi', 'Sci-fi'], ['romance', 'Romance'], ['arthouse', 'Arthouse']] },
       { id: 'title', label: 'Title', type: 'text', def: '', placeholder: 'THE LONG SUMMER' },
       { id: 'tagline', label: 'Tagline', type: 'text', def: '', placeholder: 'Some summers never end' },
-      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['title', 'Title'], ['tagline', 'Tagline'], ['cast', 'Cast names'], ['laurels', 'Laurels'], ['date', 'Release date'], ['credits', 'Credits'], ['vignette', 'Vignette']] },
+      { id: 'parts', label: 'Elements', type: 'parts', def: null, options: [['title', 'Title'], ['tagline', 'Tagline'], ['cast', 'Cast names'], ['laurels', 'Laurels'], ['date', 'Release date'], ['credits', 'Credits'], ['vignette', 'Vignette']],
+        byLook: { scifi: [['flare', 'Lens flare']], arthouse: [['frame', 'Paper border']] } },
     ] },
   { key: 'dither', label: 'Dither', mode: 'normal', opacity: 1,
     blurb: 'Ordered-dither pixels in a small palette, like early computer and handheld screens.',
@@ -1686,38 +1690,125 @@ function areaLum(src, x0, y0, w, h) {           // mean brightness of a box of a
 }
 const MONTHS = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
 
+// a quick read of the photo: black and white points, colour cast, brightness and its strongest hue
+function readPhoto(src, sw, sh) {
+  const n = 48, c = canvas(n, n), cx = ctx2d(c); cx.drawImage(src, 0, 0, sw, sh, 0, 0, n, n);
+  const d = cx.getImageData(0, 0, n, n).data, hist = new Uint32Array(256), hues = new Float32Array(12), N = n * n; let sr = 0, sg = 0, sb = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), s = mx ? (mx - mn) / mx : 0;
+    hist[(r * 0.299 + g * 0.587 + b * 0.114) | 0]++; sr += r; sg += g; sb += b;
+    if (s > 0.25 && mx > 50) hues[((((mx === r ? (g - b) / (mx - mn) : mx === g ? 2 + (b - r) / (mx - mn) : 4 + (r - g) / (mx - mn)) * 60) + 360) % 360) / 30 | 0] += s * mx / 255;
+  }
+  const pct = p => { for (let v = 0, a = 0; v < 256; v++) { a += hist[v]; if (a >= N * p) return v / 255; } return 1; }, m = (sr + sg + sb) / 3, hb = hues.indexOf(Math.max(...hues));
+  return { lo: pct(0.01), hi: pct(0.99), mean: (sr * 0.299 + sg * 0.587 + sb * 0.114) / N / 255, cast: [m / (sr || 1), m / (sg || 1), m / (sb || 1)], hue: hues[hb] > N * 0.03 ? hb * 30 + 15 : -1 };
+}
+const curveS = (v, k) => v + k * (v * v * (3 - 2 * v) - v);
+const hueCol = (R, s, l, fb) => R.hue < 0 ? fb : `hsl(${R.hue},${s}%,${l}%)`;
+// the retouch every pop style starts from: levels, a partial white balance, exposure toward mid-grey,
+// light on the subject and a touch less at the edges, vibrance and a tone curve; then the look's own grade
+function develop(args, opt, fn) {
+  const { src, srcW, srcH, A, detections } = args, R = readPhoto(src, srcW || src.width, srcH || src.height);
+  const objs = A ? objectsFor(detections, A) : [], s = objs[0] || { cls: 'subject', x0: 0.3, y0: 0.25, x1: 0.7, y1: 0.8 };
+  const scx = (s.x0 + s.x1) / 2, scy = (s.y0 + s.y1) / 2, rx = Math.max(0.16, (s.x1 - s.x0) * 0.6), ry = Math.max(0.16, (s.y1 - s.y0) * 0.6);
+  const lo = Math.min(R.lo * 0.85, 0.14), hi = Math.max(R.hi + (1 - R.hi) * 0.15, 0.78), span = 1 / (hi - lo), wb = opt.wb ?? 0.5;
+  const cast = R.cast.map(k => 1 + (clamp(k, 0.82, 1.22) - 1) * wb), ex = clamp(0.47 - R.mean, -0.1, 0.16) * (opt.expose ?? 1), vib = opt.vib ?? 0.3, rel = opt.relight ?? 0.12, ck = opt.curve ?? 0.25;
+  const G = graded(args, (r, g, b, L0, fx, fy, px) => {
+    const dx = (fx - scx) / rx, dy = (fy - scy) / ry, lift = (1 + ex + rel * (Math.exp(-(dx * dx + dy * dy) * 0.7) - 0.4)) * span;
+    const q0 = clamp((r * cast[0] / 255 - lo) * lift), q1 = clamp((g * cast[1] / 255 - lo) * lift), q2 = clamp((b * cast[2] / 255 - lo) * lift);
+    const l = q0 * 0.299 + q1 * 0.587 + q2 * 0.114, mx = Math.max(q0, q1, q2), k = 1 + vib * (1 - (mx > 0 ? (mx - Math.min(q0, q1, q2)) / mx : 0)), lc = curveS(l, ck), sc = l > 0.002 ? lc / l : 1;
+    fn(clamp((l + (q0 - l) * k) * sc) * 255, clamp((l + (q1 - l) * k) * sc) * 255, clamp((l + (q2 - l) * k) * sc) * 255, lc, fx, fy, px);
+  });
+  return { ...G, R, subj: s, scx, scy, rx, ry, person: s.cls === 'person', night: R.mean < 0.28 };
+}
+function soften(G, amt) {     // background a little out of focus, subject kept sharp
+  if (!(amt > 0)) return; const { out, x, scx, scy, rx, ry } = G, W = out.width, H = out.height;
+  const sm = canvas(Math.max(4, W / 12 | 0), Math.max(4, H / 12 | 0)); ctx2d(sm).drawImage(out, 0, 0, sm.width, sm.height);
+  const bl = canvas(W, H), bx = bl.getContext('2d'); bx.imageSmoothingQuality = 'high'; bx.drawImage(sm, 0, 0, W, H);
+  bx.globalCompositeOperation = 'destination-out'; bx.translate(scx * W, scy * H); bx.scale(rx * W * 1.3, ry * H * 1.3);
+  const gr = bx.createRadialGradient(0, 0, 0, 0, 0, 1.3); gr.addColorStop(0.45, '#000'); gr.addColorStop(1, 'rgba(0,0,0,0)'); bx.fillStyle = gr; bx.fillRect(-30, -30, 60, 60);
+  x.globalAlpha = amt; x.drawImage(bl, 0, 0); x.globalAlpha = 1;
+}
+function bloom(G, amt) {      // highlights glow
+  if (!(amt > 0)) return; const { out, x } = G, W = out.width, H = out.height, sm = canvas(Math.max(4, W / 16 | 0), Math.max(4, H / 16 | 0)), sx = ctx2d(sm);
+  sx.drawImage(out, 0, 0, sm.width, sm.height); const cp = canvas(sm.width, sm.height); ctx2d(cp).drawImage(sm, 0, 0);
+  sx.globalCompositeOperation = 'multiply'; sx.drawImage(cp, 0, 0); sx.drawImage(cp, 0, 0);
+  x.save(); x.globalCompositeOperation = 'screen'; x.globalAlpha = amt; x.imageSmoothingQuality = 'high'; x.drawImage(sm, 0, 0, W, H); x.restore();
+}
+function grain(G, rand, amt) {
+  if (!(amt > 0)) return; const { x, out } = G, t = canvas(128, 128), tx = ctx2d(t), im = tx.createImageData(128, 128);
+  for (let i = 0; i < im.data.length; i += 4) { im.data[i] = im.data[i + 1] = im.data[i + 2] = 128 + (rand() - 0.5) * 255; im.data[i + 3] = 255; }
+  tx.putImageData(im, 0, 0); x.save(); x.globalCompositeOperation = 'overlay'; x.globalAlpha = amt; x.fillStyle = x.createPattern(t, 'repeat'); x.fillRect(0, 0, out.width, out.height); x.restore();
+}
+const scaleFont = (x, fam, fs, t, sp, max) => {   // shrink a spaced line until it fits
+  x.font = fam(fs); const est = [...t].reduce((a, ch) => a + x.measureText(ch).width + sp * fs, 0);
+  if (est > max) { fs *= max / est; x.font = fam(fs); } return fs;
+};
+
+const VAPOR_RAMP = { classic: [[40, 8, 90], [255, 72, 170], [112, 236, 255]], outrun: [[14, 4, 40], [190, 24, 130], [255, 176, 84]], pastel: [[150, 140, 210], [255, 182, 214], [180, 250, 236]] };
 function vapor(args) {
-  const { W, H, rand, o, A } = args, amt = o.amount / 100;
-  const ramp = [[40, 8, 90], [255, 72, 170], [112, 236, 255]];
-  const { out, x, u } = graded(args, (r, g, b, L, fx, fy, px) => {
-    const t = clamp((L - 0.5) * 1.3 + 0.5), lo = t < 0.5 ? ramp[0] : ramp[1], hi = t < 0.5 ? ramp[1] : ramp[2], f = t < 0.5 ? t * 2 : t * 2 - 1, c0 = [r, g, b];
+  const { W, H, rand, o, A } = args, look = VAPOR_RAMP[o.look] || o.look === 'vhs' ? o.look || 'classic' : 'classic', amt = o.amount / 100, ramp = VAPOR_RAMP[look];
+  const G = develop(args, { relight: 0.08, vib: look === 'vhs' ? -0.3 : 0.15, curve: look === 'outrun' ? 0.55 : look === 'pastel' ? -0.25 : 0.2 }, (r, g, b, L, fx, fy, px) => {
+    const c0 = [r, g, b];
+    if (look === 'vhs') { const w = [26 + r * 0.84, 20 + g * 0.8, 34 + b * 0.74]; for (let c = 0; c < 3; c++) px[c] = w[c] * amt + c0[c] * (1 - amt); return; }
+    const t = clamp((L - 0.5) * (look === 'pastel' ? 0.7 : 1.3) + 0.5), lo = t < 0.5 ? ramp[0] : ramp[1], hi = t < 0.5 ? ramp[1] : ramp[2], f = t < 0.5 ? t * 2 : t * 2 - 1;
     for (let c = 0; c < 3; c++) px[c] = (lo[c] + (hi[c] - lo[c]) * f) * amt + c0[c] * (1 - amt);
   });
-  const title = ((o.title || '').trim() || 'AESTHETIC').toUpperCase().slice(0, 16);
-  const spots = [0.22, 0.5, 0.78], sx = spots.reduce((a, b) => (A ? salAt(A, b, 0.25) : 0) < (A ? salAt(A, a, 0.25) : 0) ? b : a) * W, sy = H * 0.3, R = u * 15;
-  const horizon = H * 0.72, glitchY = Array.from({ length: 5 }, () => [rand() * H, u * (0.6 + rand() * 2.5), (rand() - 0.5) * u * 8]);
-  ghost(x, !on(o, 'sun'), () => {
-    const t = canvas(R * 2 + 4, R * 2 + 4), tx = t.getContext('2d'), g = tx.createLinearGradient(0, 0, 0, R * 2);
-    g.addColorStop(0, '#ffe96b'); g.addColorStop(0.5, '#ff8a3d'); g.addColorStop(1, '#ff2e97');
+  const { out, x, u } = G, outrun = look === 'outrun', pastel = look === 'pastel';
+  if (pastel) bloom(G, 0.35);
+  if (look === 'vhs') {        // colour bleed: the red channel slips sideways
+    const rc = canvas(W, H), rx2 = rc.getContext('2d'); rx2.drawImage(out, 0, 0); rx2.globalCompositeOperation = 'multiply'; rx2.fillStyle = '#ff0000'; rx2.fillRect(0, 0, W, H);
+    x.save(); x.globalCompositeOperation = 'lighten'; x.globalAlpha = 0.8; x.drawImage(rc, u * 0.7, 0); x.restore();
+  }
+  const T0 = ((o.title || '').trim() || { classic: 'AESTHETIC', outrun: 'NIGHTDRIVE', pastel: 'aesthetic', vhs: 'MEMORIES' }[look]).slice(0, 16), T = pastel ? T0.toLowerCase() : T0.toUpperCase();
+  const horizon = H * (outrun ? 0.62 : 0.72), R = u * (outrun ? 24 : pastel ? 16 : 15), spots = [0.22, 0.5, 0.78];
+  const sx = outrun ? W / 2 : spots.reduce((a, b) => (A ? salAt(A, b, 0.25) : 0) < (A ? salAt(A, a, 0.25) : 0) ? b : a) * W, sy = outrun ? horizon - R * 0.45 : H * 0.3;
+  const glitchY = Array.from({ length: 5 }, () => [rand() * H, u * (0.6 + rand() * 2.5), (rand() - 0.5) * u * 8]);
+  const yr = 1989 + (rand() * 11 | 0), mo = MONTHS[rand() * 12 | 0].slice(0, 3), day = 1 + (rand() * 28 | 0), hh = 1 + (rand() * 12 | 0), mm = rand() * 60 | 0, ampm = rand() < 0.5 ? 'AM' : 'PM';
+  const trackY = H * (0.78 + rand() * 0.1), trk = [rand(), rand(), rand()].map(v => (v - 0.5) * u * 4), noise = Array.from({ length: 50 }, () => [rand(), rand(), rand()]);
+  ghost(x, !on(o, 'sun') || look === 'vhs', () => {
+    const t = canvas(R * 2 + 4 | 0, R * 2 + 4 | 0), tx = t.getContext('2d'), g = tx.createLinearGradient(0, 0, 0, R * 2);
+    if (pastel) { g.addColorStop(0, '#fff6c2'); g.addColorStop(1, '#ffb0dc'); } else { g.addColorStop(0, '#ffe96b'); g.addColorStop(0.5, '#ff8a3d'); g.addColorStop(1, '#ff2e97'); }
     tx.fillStyle = g; tx.beginPath(); tx.arc(R + 2, R + 2, R, 0, 6.29); tx.fill();
-    tx.globalCompositeOperation = 'destination-out';
-    for (let i = 0; i < 6; i++) { const yy = R * (1.05 + i * 0.16), hh = R * (0.03 + i * 0.022); tx.fillRect(0, yy, R * 2 + 4, hh); }
-    x.save(); x.shadowColor = '#ff4fa8'; x.shadowBlur = u * 4; x.drawImage(t, sx - R - 2, sy - R - 2); x.restore();
+    if (!pastel) { tx.globalCompositeOperation = 'destination-out'; for (let i = 0; i < 6; i++) tx.fillRect(0, R * (1.05 + i * 0.16), R * 2 + 4, R * (0.03 + i * 0.022)); }
+    x.save(); if (outrun) { x.beginPath(); x.rect(0, 0, W, horizon); x.clip(); }
+    x.shadowColor = pastel ? '#ffd1ec' : '#ff4fa8'; x.shadowBlur = u * (outrun ? 8 : 4); x.globalAlpha = pastel ? 0.9 : 1; x.drawImage(t, sx - R - 2, sy - R - 2); x.restore();
   });
-  ghost(x, !on(o, 'grid'), () => {
-    x.save(); x.strokeStyle = '#ff4fd8'; x.lineWidth = Math.max(1, u * 0.22); x.shadowColor = '#ff4fd8'; x.shadowBlur = u;
-    for (let i = 1; i <= 12; i++) { const f = (i / 12) ** 2, y = horizon + (H - horizon) * f; x.globalAlpha = 0.25 + f * 0.65; x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); }
-    x.globalAlpha = 0.7;
+  ghost(x, !on(o, 'grid') || look === 'vhs', () => {
+    x.save();
+    if (outrun) { const fl = x.createLinearGradient(0, horizon, 0, H); fl.addColorStop(0, 'rgba(10,0,30,.25)'); fl.addColorStop(1, 'rgba(10,0,30,.78)'); x.fillStyle = fl; x.fillRect(0, horizon, W, H - horizon); }
+    const col = outrun ? '#ff3cac' : pastel ? '#ffffff' : '#ff4fd8', vcol = outrun ? '#3cf0ff' : col;
+    x.lineWidth = Math.max(1, u * (outrun ? 0.3 : 0.22)); x.shadowBlur = pastel ? 0 : u; x.strokeStyle = col; x.shadowColor = col;
+    for (let i = 1; i <= 12; i++) { const f = (i / 12) ** 2, y = horizon + (H - horizon) * f; x.globalAlpha = (0.25 + f * 0.65) * (pastel ? 0.7 : 1); x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); }
+    x.strokeStyle = vcol; x.shadowColor = vcol; x.globalAlpha = pastel ? 0.5 : 0.7;
     for (let i = -14; i <= 14; i++) { x.beginPath(); x.moveTo(W / 2 + i * W * 0.02, horizon); x.lineTo(W / 2 + i * W * 0.14, H); x.stroke(); }
+    if (outrun) { x.globalAlpha = 1; x.strokeStyle = '#ff9ad5'; x.shadowColor = '#ff2e97'; x.lineWidth = Math.max(1, u * 0.4); x.beginPath(); x.moveTo(0, horizon); x.lineTo(W, horizon); x.stroke(); }
     x.restore();
   });
   ghost(x, !on(o, 'title'), () => {
-    let fs = u * 7; x.font = `800 ${fs}px ${SANS}`; const est = [...title].length * (fs * 0.75 + fs * 0.5);
-    if (est > W * 0.9) { fs *= W * 0.9 / est; x.font = `800 ${fs}px ${SANS}`; }
-    const ty = Math.min(H * 0.62, sy + R + u * 8), tx0 = clamp(sx, W * 0.3, W * 0.7); x.textBaseline = 'middle';
-    x.fillStyle = '#ff2e97'; spaced(x, title, tx0 + u * 0.6, ty + u * 0.5, fs * 0.5);
-    x.fillStyle = '#35f0ff'; spaced(x, title, tx0 - u * 0.6, ty - u * 0.5, fs * 0.5);
-    x.fillStyle = '#ffffff'; spaced(x, title, tx0, ty, fs * 0.5);
+    x.save(); x.textBaseline = 'middle';
+    if (look === 'vhs') { x.font = `700 ${u * 4.2}px ${MONO}`; x.fillStyle = '#fff'; x.shadowColor = 'rgba(0,0,0,.7)'; x.shadowBlur = u * 0.6; x.fillText(T, u * 6, H - u * 9, W * 0.55); x.restore(); return; }
+    const fam = fs => outrun ? `italic 900 ${fs}px ${SANS}` : pastel ? `400 ${fs}px ${SERIF}` : `800 ${fs}px ${SANS}`, spk = outrun ? 0.06 : 0.5;
+    const fs = scaleFont(x, fam, u * (outrun ? 10 : 7), T, spk, W * 0.9), sp = fs * spk;
+    if (outrun) {
+      const ty = Math.min(H - fs, horizon + u * 10), g = x.createLinearGradient(0, ty - fs / 2, 0, ty + fs / 2);
+      [[0, '#f4fbff'], [0.46, '#6fd3ff'], [0.5, '#2a0b45'], [0.56, '#ff6ec7'], [1, '#ffe3f4']].forEach(s => g.addColorStop(...s));
+      x.fillStyle = g; x.strokeStyle = '#ff2e97'; x.lineWidth = fs * 0.05; x.shadowColor = '#ff2e97'; x.shadowBlur = u * 3; spaced(x, T, W / 2, ty, sp, true); x.shadowBlur = 0; spaced(x, T, W / 2, ty, sp);
+    } else {
+      const tw = [...T].reduce((a, ch) => a + x.measureText(ch).width + sp, -sp), ty = Math.min(H * 0.62, sy + R + u * 8), tx0 = clamp(sx, tw / 2 + u * 3, W - tw / 2 - u * 3);
+      if (pastel) { x.shadowColor = '#ff4fa8'; x.shadowBlur = u * 1.5; x.fillStyle = '#ffffff'; x.strokeStyle = '#ff7cc0'; x.lineWidth = fs * 0.05; spaced(x, T, tx0, ty, sp, true); }
+      else { x.fillStyle = '#ff2e97'; spaced(x, T, tx0 + u * 0.6, ty + u * 0.5, sp); x.fillStyle = '#35f0ff'; spaced(x, T, tx0 - u * 0.6, ty - u * 0.5, sp); x.fillStyle = '#ffffff'; spaced(x, T, tx0, ty, sp); }
+    }
+    x.restore();
+  });
+  ghost(x, !on(o, 'tracking') || look !== 'vhs', () => {
+    const snap = canvas(W, H); snap.getContext('2d').drawImage(out, 0, 0); const bh = u * 1.4;
+    trk.forEach((dx, i) => { const y = trackY + i * bh * 1.6; x.drawImage(snap, 0, y, W, bh, dx, y, W, bh); });
+    x.save(); x.fillStyle = '#ffffff'; for (const [a, b, c] of noise) { x.globalAlpha = 0.3 + c * 0.5; x.fillRect(a * W, trackY + b * bh * 4.5, u * (0.5 + c * 5), Math.max(1, u * 0.22)); } x.restore();
+  });
+  ghost(x, !on(o, 'osd') || look !== 'vhs', () => {
+    x.save(); x.font = `700 ${u * 3.6}px ${MONO}`; x.fillStyle = '#fff'; x.shadowColor = 'rgba(0,0,0,.75)'; x.shadowBlur = u * 0.5; x.textBaseline = 'top';
+    x.fillText('PLAY ▶', u * 6, u * 6); x.textAlign = 'right'; x.fillText('SP', W - u * 6, u * 6); x.textBaseline = 'alphabetic';
+    x.fillText(`${ampm} ${hh}:${String(mm).padStart(2, '0')}`, W - u * 6, H - u * 12); x.fillText(`${mo}. ${String(day).padStart(2, '0')} ${yr}`, W - u * 6, H - u * 6.5); x.restore();
   });
   ghost(x, !on(o, 'glitch'), () => {
     const snap = canvas(W, H); snap.getContext('2d').drawImage(out, 0, 0);
@@ -1728,50 +1819,73 @@ function vapor(args) {
 }
 
 const COVER_KICK = ['EXCLUSIVE', 'INSIDE', 'THE ISSUE', 'NEW', 'SPECIAL', 'PLUS'];
-const COVER_BIG = ['BOLD MOVES', 'GOLDEN HOUR', 'RAW TALENT', 'FUTURE NOW', 'LIGHT & SHADOW', 'STREET STYLE', 'NEW WAVE', 'THE COMEBACK'];
-const COVER_SUB = ['How it all came together', 'The stories behind the shots', 'Everything you need this season', 'A conversation on craft', '50 ideas to steal now'];
+const COVER_BIG = {
+  people: ['BOLD MOVES', 'RAW TALENT', 'FUTURE NOW', 'STREET STYLE', 'NEW WAVE', 'THE COMEBACK', 'FACE TIME', 'IN FOCUS'],
+  place: ['WILD PLACES', 'THE ROAD ISSUE', 'FAR & AWAY', 'SLOW TRAVEL', 'OPEN SKIES', 'LAND & LIGHT', 'OFF THE MAP', 'GOLDEN HOUR'],
+  night: ['AFTER DARK', 'NIGHT SHIFT', 'CITY LIGHTS', 'LATE HOURS', 'NEON DREAMS', 'LIGHT & SHADOW'],
+};
+const COVER_SUB = {
+  people: ['How it all came together', 'The stories behind the shots', 'Everything you need this season', 'A conversation on craft', '50 ideas to steal now'],
+  place: ['The places worth the long drive', 'Where the light goes at dusk', 'A field guide to getting lost', '25 trips to take this year', 'Notes from the edge of the map'],
+  night: ['What happens when the lights go out', 'The city, after midnight', 'Inside the after-hours scene', 'A guide to the long night'],
+};
+const COVER_DEV = {
+  fashion: { relight: 0.16, vib: 0.15, curve: 0.3, soft: 0.55, grain: 0.05 },
+  bold: { relight: 0.1, vib: 0.55, curve: 0.55 },
+  minimal: { relight: 0.1, vib: -0.3, curve: 0.1, expose: 1.6, soft: 0.35, grain: 0.04 },
+  noir: { relight: 0.3, vib: 0, curve: 0.7, expose: 0.6, soft: 0.3, grain: 0.18 },
+  indie: { relight: 0.08, vib: -0.1, curve: 0.2, grain: 0.3 },
+  news: { relight: 0.14, vib: 0.2, curve: 0.4, soft: 0.25 },
+};
+// masthead: weight, family, letter spacing, size
+const COVER_TYPE = { fashion: ['400', SERIF, -0.02, 22], bold: ['900', SANS, 0, 22], minimal: ['300', SANS, 0.6, 10], noir: ['700', SERIF, 0.08, 18], indie: ['italic 400', SERIF, 0, 20], news: ['900', SANS, 0.02, 17] };
 function cover(args) {
-  const { W, H, rand, o, A } = args, look = o.look || 'fashion', pick = a => a[rand() * a.length | 0];
-  const { out, x, u } = graded(args, (r, g, b, L, fx, fy, px) => {
-    const sat = look === 'bold' ? 1.25 : look === 'minimal' ? 0.85 : 1.08, ct = look === 'minimal' ? 0.95 : 1.1;
-    for (let c = 0; c < 3; c++) { const v = [r, g, b][c], l = L * 255; px[c] = ((l + (v - l) * sat) - 128) * ct + 128 + (look === 'minimal' ? 8 : 0); }
+  const { W, H, rand, o } = args, look = COVER_DEV[o.look] ? o.look : 'fashion', pick = a => a[rand() * a.length | 0], D = COVER_DEV[look];
+  const G = develop(args, D, (r, g, b, L, fx, fy, px) => {
+    if (look === 'noir') { px[0] = px[1] = px[2] = r * 0.35 + g * 0.5 + b * 0.15; return; }
+    const c0 = [r, g, b];
+    for (let c = 0; c < 3; c++) { const v = c0[c]; px[c] = look === 'fashion' ? 6 + v * 0.95 + [7, 2, -5][c] * L : look === 'minimal' ? 20 + v * 0.9 : look === 'indie' ? 26 + v * 0.8 + [4, 9, -3][c] * (1 - L) : v; }
   });
-  const m = u * 4.5, now = new Date(), subj = A?.regions?.[0] || { x0: 0.35, y0: 0.25, x1: 0.65, y1: 0.8 }, leftCol = (subj.x0 + subj.x1) / 2 > 0.5;
-  const accent = look === 'bold' ? '#ffd400' : look === 'minimal' ? '#111111' : '#e0242b';
-  const topLight = areaLum(out, 0, 0, W, H * 0.2) > 0.55, ink = topLight ? '#111111' : '#ffffff';
-  const name = ((o.title || '').trim() || 'MOTTLE').toUpperCase().slice(0, 12);
-  const lines = [0, 1, 2].map(() => [pick(COVER_KICK), pick(COVER_BIG), pick(COVER_SUB)]), badge = pick([['NEW', 'ISSUE'], ['100', 'IDEAS'], ['SPECIAL', 'EDITION'], ['ONLY', 'HERE']]);
-  const issue = 1 + (rand() * 60 | 0), price = (6 + rand() * 6).toFixed(2), head = ((o.headline || '').trim() || pick(COVER_BIG)).toUpperCase().slice(0, 24);
-  let mastH = u * 18;
+  const { out, x, u, R } = G; soften(G, D.soft);
+  const scene = G.night ? 'night' : G.person ? 'people' : 'place', bw = look === 'news' ? u * 2.6 : 0, m = u * 4.5 + bw, now = new Date(), leftCol = G.scx > 0.5;
+  const accent = { fashion: hueCol(R, 70, 52, '#e0242b'), bold: '#ffd400', minimal: '#111111', noir: '#e0242b', indie: hueCol(R, 45, 62, '#d9a441'), news: hueCol(R, 85, 46, '#e0242b') }[look];
+  const nm0 = ((o.title || '').trim() || 'MOTTLE').slice(0, 12), name = look === 'indie' ? nm0.toLowerCase() : nm0.toUpperCase();
+  const bigs = COVER_BIG[scene].map(v => [rand(), v]).sort((a, b) => a[0] - b[0]).map(v => v[1]);
+  const lines = [0, 1, 2].map(i => [pick(COVER_KICK), bigs[i + 1], pick(COVER_SUB[scene])]), badge = pick([['NEW', 'ISSUE'], ['100', 'IDEAS'], ['SPECIAL', 'EDITION'], ['ONLY', 'HERE']]);
+  const issue = 1 + (rand() * 60 | 0), price = (6 + rand() * 6).toFixed(2), head = ((o.headline || '').trim() || bigs[0]).toUpperCase().slice(0, 24);
+  grain(G, rand, D.grain);
+  const topLight = areaLum(out, 0, 0, W, H * 0.2) > 0.55, ink = topLight ? '#111111' : '#ffffff', serif = look === 'fashion' || look === 'noir', [mw, mf, msp, msz] = COVER_TYPE[look];
+  let mastH = u * 18 + bw;
+  ghost(x, !on(o, 'border') || look !== 'news', () => { x.save(); x.strokeStyle = accent; x.lineWidth = bw * 2; x.strokeRect(0, 0, W, H); x.restore(); });
   ghost(x, !on(o, 'masthead'), () => {
-    let fs = look === 'minimal' ? u * 10 : u * 22; x.font = look === 'fashion' ? `400 ${fs}px ${SERIF}` : look === 'bold' ? `900 ${fs}px ${SANS}` : `300 ${fs}px ${SANS}`;
-    const sp = look === 'minimal' ? fs * 0.6 : look === 'fashion' ? -fs * 0.02 : 0;
-    const est = [...name].reduce((a, ch) => a + x.measureText(ch).width + sp, 0);
-    if (est > W - m * 2) { fs *= (W - m * 2) / est; x.font = x.font.replace(/[\d.]+px/, fs + 'px'); }
+    x.save(); const fs = scaleFont(x, f => `${mw} ${f}px ${mf}`, u * msz, name, msp, W - m * 2);
     x.textBaseline = 'alphabetic'; mastH = fs * 0.82 + m;
-    x.fillStyle = look === 'bold' ? '#e0242b' : ink; if (look === 'bold') { x.strokeStyle = '#111'; x.lineWidth = fs * 0.04; }
-    spaced(x, name, W / 2, m + fs * 0.78, look === 'minimal' ? fs * 0.6 : look === 'fashion' ? -fs * 0.02 : 0, look === 'bold');
+    x.fillStyle = look === 'bold' ? '#e0242b' : look === 'news' ? '#ffffff' : ink;
+    if (look === 'bold') { x.strokeStyle = '#111'; x.lineWidth = fs * 0.04; }
+    if (look === 'news' || look === 'noir') { x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = u * 1.5; }
+    spaced(x, name, W / 2, m + fs * 0.78, fs * msp, look === 'bold'); x.restore();
   });
   ghost(x, !on(o, 'issue'), () => {
-    x.font = `600 ${u * 1.5}px ${SANS}`; x.fillStyle = ink; x.textBaseline = 'top'; x.textAlign = 'right';
+    x.font = `600 ${u * 1.5}px ${look === 'indie' ? MONO : SANS}`; x.fillStyle = look === 'news' ? '#ffffff' : ink; x.textBaseline = 'top'; x.textAlign = 'right';
     x.fillText(`ISSUE ${String(issue).padStart(2, '0')}  ·  ${MONTHS[now.getMonth()]} ${now.getFullYear()}  ·  $${price}`, W - m, mastH + u * 0.6); x.textAlign = 'left';
   });
   ghost(x, !on(o, 'lines'), () => {
-    const x0 = leftCol ? m : W - m, al = leftCol ? 'left' : 'right', colLight = areaLum(out, leftCol ? 0 : W * 0.65, H * 0.3, W * 0.35, H * 0.45) > 0.55;
-    x.textAlign = al; x.textBaseline = 'top'; let y = H * 0.34;
+    const x0 = leftCol ? m : W - m, colLight = areaLum(out, leftCol ? 0 : W * 0.65, H * 0.3, W * 0.35, H * 0.45) > 0.55, txt = colLight ? '#111' : '#fff';
+    const bigF = { fashion: `italic 700 ${u * 4}px ${SERIF}`, bold: `900 ${u * 3.8}px ${SANS}`, minimal: `300 ${u * 3.6}px ${SANS}`, noir: `700 ${u * 3.8}px ${SERIF}`, indie: `400 ${u * 3.2}px ${MONO}`, news: `900 ${u * 3.6}px ${SANS}` }[look];
+    x.save(); x.textAlign = leftCol ? 'left' : 'right'; x.textBaseline = 'top'; x.shadowColor = colLight ? 'rgba(255,255,255,.35)' : 'rgba(0,0,0,.45)'; x.shadowBlur = u; let y = H * 0.34;
     for (const [k1, big, sub] of lines) {
-      x.font = `800 ${u * 1.6}px ${SANS}`; x.fillStyle = look === 'minimal' ? (colLight ? '#111' : '#fff') : accent; x.fillText(k1, x0, y);
-      x.font = look === 'fashion' ? `italic 700 ${u * 4}px ${SERIF}` : `900 ${u * 3.8}px ${SANS}`; x.fillStyle = colLight ? '#111' : '#fff'; x.fillText(big, x0, y + u * 2.2, W * 0.4);
-      x.font = `400 ${u * 1.6}px ${SANS}`; x.fillText(sub, x0, y + u * 6.6, W * 0.4); y += u * 11;
+      x.font = `800 ${u * 1.6}px ${look === 'indie' ? MONO : SANS}`; x.fillStyle = look === 'minimal' ? txt : accent; x.fillText(k1, x0, y);
+      x.font = bigF; x.fillStyle = txt; x.fillText(big, x0, y + u * 2.2, W * 0.4);
+      x.font = `${look === 'fashion' ? 'italic ' : ''}400 ${u * 1.6}px ${serif ? SERIF : look === 'indie' ? MONO : SANS}`; x.fillText(sub, x0, y + u * 6.6, W * 0.4); y += u * 11;
     }
-    x.textAlign = 'left';
+    x.restore();
   });
   ghost(x, !on(o, 'headline'), () => {
-    const lightB = areaLum(out, 0, H * 0.8, W, H * 0.2) > 0.55; let fs = u * 8; x.font = `900 ${fs}px ${look === 'fashion' ? SERIF : SANS}`;
-    const tw = x.measureText(head).width; if (tw > W - m * 2) { fs *= (W - m * 2) / tw; x.font = `900 ${fs}px ${look === 'fashion' ? SERIF : SANS}`; }
-    x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillStyle = look === 'minimal' ? (lightB ? '#111' : '#fff') : accent;
+    const lightB = areaLum(out, 0, H * 0.8, W, H * 0.2) > 0.55, fam = fs => `900 ${fs}px ${serif ? SERIF : look === 'indie' ? MONO : SANS}`;
+    x.save(); x.font = fam(u * 8); let fs = u * 8; const tw = x.measureText(head).width; if (tw > W - m * 2) { fs *= (W - m * 2) / tw; x.font = fam(fs); }
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillStyle = look === 'minimal' ? (lightB ? '#111' : '#fff') : ['noir', 'indie', 'news'].includes(look) ? '#fff' : accent;
     if (look === 'bold') { x.strokeStyle = '#111'; x.lineWidth = fs * 0.06; x.strokeText(head, W / 2, H - m - u * 2); } else { x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = u * 1.5; }
-    x.fillText(head, W / 2, H - m - u * 2); x.shadowBlur = 0; x.textAlign = 'left';
+    x.fillText(head, W / 2, H - m - u * 2); x.restore();
   });
   ghost(x, !on(o, 'badge'), () => {
     const bx = leftCol ? W - m - u * 8 : m + u * 8, by = mastH + u * 12, r = u * 7;
@@ -1780,59 +1894,89 @@ function cover(args) {
     x.font = `900 ${u * 2.8}px ${SANS}`; x.fillText(badge[0], 0, -u * 1.2, r * 1.6); x.font = `700 ${u * 1.5}px ${SANS}`; x.fillText(badge[1], 0, u * 1.8, r * 1.6); x.restore();
   });
   ghost(x, !on(o, 'barcode'), () => {
-    const bw = u * 11, bh = u * 7, bx = leftCol ? W - m - bw : m, by = H - m - bh - u * 10;
-    x.fillStyle = '#fff'; x.fillRect(bx, by, bw, bh); x.fillStyle = '#111'; let px2 = bx + u * 0.8;
-    while (px2 < bx + bw - u * 0.8) { const w2 = u * (0.12 + rand() * 0.35); if (rand() < 0.62) x.fillRect(px2, by + u * 0.6, w2, bh - u * 2.4); px2 += w2 + u * 0.15; }
-    x.font = `500 ${u * 1.1}px ${MONO}`; x.textBaseline = 'bottom'; x.fillText(`0 ${(rand() * 1e5 | 0).toString().padStart(5, '0')} ${(rand() * 1e5 | 0).toString().padStart(5, '0')} ${issue}`, bx + u * 0.6, by + bh - u * 0.3, bw - u * 1.2);
+    const bw2 = u * 11, bh = u * 7, bx = leftCol ? W - m - bw2 : m, by = H - m - bh - u * 10;
+    x.fillStyle = '#fff'; x.fillRect(bx, by, bw2, bh); x.fillStyle = '#111'; let px2 = bx + u * 0.8;
+    while (px2 < bx + bw2 - u * 0.8) { const w2 = u * (0.12 + rand() * 0.35); if (rand() < 0.62) x.fillRect(px2, by + u * 0.6, w2, bh - u * 2.4); px2 += w2 + u * 0.15; }
+    x.font = `500 ${u * 1.1}px ${MONO}`; x.textBaseline = 'bottom'; x.fillText(`0 ${(rand() * 1e5 | 0).toString().padStart(5, '0')} ${(rand() * 1e5 | 0).toString().padStart(5, '0')} ${issue}`, bx + u * 0.6, by + bh - u * 0.3, bw2 - u * 1.2);
   });
   return out;
 }
 
 const CAST = ['ARI LANE', 'NOAH VALE', 'MIRA OKAFOR', 'JUNE ADLER', 'THEO MARSH', 'LENA KIRA', 'SOL REYES', 'IDA NORTH'];
-const TAGS = ['Some summers never end', 'Nothing stays hidden forever', 'Every journey has a price', 'The last light is the brightest', 'You can never go back', 'It was only ever us'];
+const TAGS = {
+  people: ['Some summers never end', 'Nothing stays hidden forever', 'Every journey has a price', 'The last light is the brightest', 'You can never go back', 'It was only ever us'],
+  place: ['The world is wider than you think', 'Some places remember you', 'Beyond the last road', 'Where the map ends, it begins', 'The land was here first'],
+  night: ['The night has eyes', 'Nobody sleeps tonight', 'Not every light is safe', 'Some doors only open after dark'],
+};
+const POSTER_TITLE = { people: 'THE LONG SUMMER', place: 'THE FAR COUNTRY', night: 'AFTER MIDNIGHT' };
+const POSTER_DEV = {
+  blockbuster: { relight: 0.22, vib: 0.2, curve: 0.45, bloom: 0.22, vig: 0.7 },
+  indie: { relight: 0.08, vib: -0.15, curve: 0.15, grain: 0.22, vig: 0.35 },
+  horror: { relight: 0.25, vib: 0, curve: 0.6, expose: 0.3, grain: 0.25, vig: 0.85 },
+  thriller: { relight: 0.25, vib: -0.4, curve: 0.65, expose: 0.3, grain: 0.1, vig: 0.75 },
+  scifi: { relight: 0.18, vib: 0.1, curve: 0.5, bloom: 0.35, vig: 0.65 },
+  romance: { relight: 0.15, vib: 0.05, curve: 0.1, bloom: 0.45, soft: 0.6, vig: 0.3 },
+  arthouse: { relight: 0.06, vib: -0.25, curve: 0.2, grain: 0.35, vig: 0.25 },
+};
+// title: weight, family, letter spacing, size, case, glow
+const POSTER_TYPE = {
+  blockbuster: ['800', SANS, 0.12, 11, 'up', 'rgba(255,170,90,.6)'], indie: ['300', SERIF, 0.05, 7, 'low', ''], horror: ['700', SERIF, 0.02, 11, 'up', ''],
+  thriller: ['300', SANS, 0.35, 7, 'up', ''], scifi: ['200', SANS, 0.5, 8, 'up', 'rgba(94,231,255,.8)'], romance: ['italic 400', SERIF, 0.01, 9, 'title', 'rgba(255,170,200,.8)'], arthouse: ['400', SERIF, 0.12, 4.5, 'up', ''],
+};
 function poster(args) {
-  const { W, H, rand, o, A } = args, look = o.look || 'blockbuster', pick = a => a[rand() * a.length | 0];
-  const { out, x, u } = graded(args, (r, g, b, L, fx, fy, px) => {
-    if (look === 'horror') { const v = clamp((L - 0.5) * 1.35 + 0.42) * 255; px[0] = v * 0.92 + r * 0.08; px[1] = v * 0.97 + g * 0.03; px[2] = v * 0.94 + b * 0.06; return; }
-    if (look === 'indie') { const l = L * 255; for (let c = 0; c < 3; c++) px[c] = 26 + (l + ([r, g, b][c] - l) * 0.7) * 0.86 + [10, 4, -6][c]; return; }
-    const t = clamp((L - 0.5) * 1.2 + 0.5), sh = [12, 46, 58], hi = [255, 196, 140];
-    for (let c = 0; c < 3; c++) { const tone = sh[c] + (hi[c] - sh[c]) * t; px[c] = tone * 0.45 + ([r, g, b][c] - L * 255 + t * 255) * 0.55; }
+  const { W, H, rand, o } = args, look = POSTER_DEV[o.look] ? o.look : 'blockbuster', pick = a => a[rand() * a.length | 0], D = POSTER_DEV[look];
+  const SH = [12, 46, 58], HI = [255, 196, 140], NV = [8, 22, 44], CY = [196, 240, 255];
+  const G = develop(args, D, (r, g, b, L, fx, fy, px) => {
+    if (look === 'horror') { const v = clamp((L - 0.5) * 1.35 + 0.42) * 255; px[0] = v * 0.9 + r * 0.06; px[1] = v * 0.98 + g * 0.04; px[2] = v * 0.9 + b * 0.05; return; }
+    const c0 = [r, g, b], l = L * 255, T = clamp((L - 0.5) * 1.2 + 0.5);
+    for (let c = 0; c < 3; c++) {
+      const v = c0[c];
+      px[c] = look === 'indie' ? 26 + (l + (v - l) * 0.7) * 0.86 + [10, 4, -6][c]
+        : look === 'thriller' ? l * 0.75 + v * 0.25 + [-6, 2, 18][c] * (1 - L)
+        : look === 'scifi' ? (NV[c] + (CY[c] - NV[c]) * L) * 0.6 + v * 0.4
+        : look === 'romance' ? 14 + v * 0.92 + [16, 3, 8][c] * L
+        : look === 'arthouse' ? 22 + (l + (v - l) * 0.6) * 0.84 + [6, 4, 0][c]
+        : (SH[c] + (HI[c] - SH[c]) * T) * 0.45 + (v - l + T * 255) * 0.55;
+    }
   });
-  const m = u * 5, now = new Date(), top = !A || salAt(A, 0.5, 0.15) < salAt(A, 0.5, 0.8);
-  const title = ((o.title || '').trim() || 'THE LONG SUMMER').slice(0, 28), tag = (o.tagline || '').trim() || pick(TAGS);
+  const { out, x, u } = G; soften(G, D.soft); bloom(G, D.bloom);
+  const scene = G.night ? 'night' : G.person ? 'people' : 'place', m = u * 5, now = new Date(), top = G.scy > 0.5;
+  const tRaw = ((o.title || '').trim() || POSTER_TITLE[scene]).slice(0, 28), tag = (o.tagline || '').trim() || pick(TAGS[scene]);
   const cast = CAST.map(n => [rand(), n]).sort((p0, p1) => p0[0] - p1[0]).slice(0, 3).map(p0 => p0[1]), studio = pick(['NORTHLIGHT', 'PALE FIRE', 'SILVER HOUR', 'LOW TIDE']);
-  const day = 1 + (rand() * 28 | 0), mon = MONTHS[(now.getMonth() + 1 + (rand() * 4 | 0)) % 12];
-  const titleY = top ? H * 0.2 : H * 0.74;
-  ghost(x, !on(o, 'vignette'), () => { const g = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) * 0.6); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${look === 'indie' ? 0.35 : 0.7})`); x.fillStyle = g; x.fillRect(0, 0, W, H); });
-  const ink = look === 'horror' ? '#d7d2c8' : '#ffffff';
+  const day = 1 + (rand() * 28 | 0), mon = MONTHS[(now.getMonth() + 1 + (rand() * 4 | 0)) % 12], soon = rand() < 0.35, crew = ['DIRECTED BY', 'WRITTEN BY', 'MUSIC BY', 'EDITED BY', 'PRODUCED BY', 'CASTING BY'].map(rl => `${rl} ${pick(CAST)}`).join('   ');
+  ghost(x, !on(o, 'vignette'), () => { const g = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.hypot(W, H) * 0.6); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${D.vig})`); x.fillStyle = g; x.fillRect(0, 0, W, H); });
+  grain(G, rand, D.grain);
+  const [tw, tf, tsp, tsz, tcase, glow] = POSTER_TYPE[look], titleY = top ? H * 0.2 : H * 0.74, ink = look === 'horror' ? '#d7d2c8' : '#ffffff';
+  const title = tcase === 'low' ? tRaw.toLowerCase() : tcase === 'title' ? tRaw.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()) : tRaw.toUpperCase();
+  ghost(x, !on(o, 'frame') || look !== 'arthouse', () => { const f = u * 3; x.save(); x.fillStyle = '#f2eee6'; x.beginPath(); x.rect(0, 0, W, H); x.rect(f, f, W - f * 2, H - f * 2); x.fill('evenodd'); x.restore(); });
   ghost(x, !on(o, 'cast'), () => { x.font = `600 ${u * 1.7}px ${SANS}`; x.fillStyle = ink; x.textBaseline = 'top'; spaced(x, cast.join('    '), W / 2, m, u * 0.35); });
-  ghost(x, !on(o, 'tagline'), () => { x.font = look === 'indie' ? `italic 400 ${u * 2.2}px ${SERIF}` : `500 ${u * 1.6}px ${SANS}`; x.fillStyle = ink; x.textBaseline = 'middle'; spaced(x, look === 'indie' ? tag : tag.toUpperCase(), W / 2, top ? titleY - u * 9 : titleY - u * 10, look === 'indie' ? 0 : u * 0.5); });
+  ghost(x, !on(o, 'tagline'), () => {
+    const it = look === 'indie' || look === 'romance' || look === 'arthouse';
+    x.font = it ? `italic 400 ${u * 2.2}px ${SERIF}` : `500 ${u * 1.6}px ${SANS}`; x.fillStyle = ink; x.textBaseline = 'middle';
+    spaced(x, it ? tag : tag.toUpperCase(), W / 2, top ? titleY - u * 9 : titleY - u * 10, it ? 0 : u * 0.5);
+  });
+  ghost(x, !on(o, 'flare') || look !== 'scifi', () => {
+    const fy = titleY, g = x.createLinearGradient(0, 0, W, 0); [[0, 'rgba(60,200,255,0)'], [0.5, 'rgba(210,248,255,.9)'], [1, 'rgba(60,200,255,0)']].forEach(s => g.addColorStop(...s));
+    x.save(); x.globalCompositeOperation = 'screen'; x.fillStyle = g; x.fillRect(0, fy - u * 0.3, W, u * 0.6);
+    const rg = x.createRadialGradient(W / 2, fy, 0, W / 2, fy, u * 7); rg.addColorStop(0, 'rgba(220,250,255,.8)'); rg.addColorStop(1, 'rgba(60,200,255,0)'); x.fillStyle = rg; x.fillRect(W / 2 - u * 7, fy - u * 7, u * 14, u * 14); x.restore();
+  });
   ghost(x, !on(o, 'title'), () => {
-    const t = look === 'indie' ? title.toLowerCase() : title.toUpperCase(); let fs = look === 'indie' ? u * 7 : u * 11;
-    const fam = look === 'blockbuster' ? `800 ${fs}px ${SANS}` : look === 'indie' ? `300 ${fs}px ${SERIF}` : `700 ${fs}px ${SERIF}`;
-    x.font = fam; const sp = look === 'blockbuster' ? fs * 0.12 : look === 'indie' ? fs * 0.05 : fs * 0.02;
-    const est = [...t].reduce((a, ch) => a + x.measureText(ch).width + sp, 0); if (est > W - m * 2) { fs *= (W - m * 2) / est; x.font = fam.replace(/[\d.]+px/, fs + 'px'); }
-    x.textBaseline = 'middle'; x.fillStyle = look === 'horror' ? '#c1121f' : ink;
-    if (look === 'blockbuster') { x.save(); x.shadowColor = 'rgba(255,170,90,.6)'; x.shadowBlur = u * 3; }
-    spaced(x, t, W / 2, titleY, sp * (fs / (look === 'indie' ? u * 7 : u * 11)));
-    if (look === 'blockbuster') x.restore();
+    x.save(); const fs = scaleFont(x, f => `${tw} ${f}px ${tf}`, u * tsz, title, tsp, W - m * 2);
+    x.textBaseline = 'middle'; x.fillStyle = look === 'horror' ? '#c1121f' : ink; if (glow) { x.shadowColor = glow; x.shadowBlur = u * 3; }
+    spaced(x, title, W / 2, titleY, fs * tsp); x.restore();
   });
   ghost(x, !on(o, 'laurels'), () => {
-    const ly = top ? titleY + u * 12 : titleY - u * 22, lx = W / 2, r = u * 6;
+    const ly = top ? titleY + u * 12 : titleY - u * 22, lx = W / 2;
     x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = Math.max(1, u * 0.2);
-    for (const sd of [-1, 1]) for (let i = 0; i < 7; i++) {
-      const a = Math.PI / 2 + sd * (0.35 + i * 0.32), px = lx + sd * u * 9 + Math.cos(a) * r * sd * -1, py = ly + Math.sin(a) * r * 0.2 - (i - 3) * u * 1.1;
-      x.save(); x.translate(lx + sd * (u * 10.5 - Math.abs(3 - i) * u * 0.9), ly - (i - 3) * u * 1.7); x.rotate(sd * (0.9 - i * 0.18)); x.beginPath(); x.ellipse(0, 0, u * 0.75, u * 1.8, 0, 0, 6.29); x.fill(); x.restore();
-    }
+    for (const sd of [-1, 1]) for (let i = 0; i < 7; i++) { x.save(); x.translate(lx + sd * (u * 10.5 - Math.abs(3 - i) * u * 0.9), ly - (i - 3) * u * 1.7); x.rotate(sd * (0.9 - i * 0.18)); x.beginPath(); x.ellipse(0, 0, u * 0.75, u * 1.8, 0, 0, 6.29); x.fill(); x.restore(); }
     x.font = `700 ${u * 1.2}px ${SANS}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('OFFICIAL SELECTION', lx, ly - u * 1.2); x.font = `500 ${u * 1}px ${SANS}`; x.fillText(`FILM FESTIVAL ${now.getFullYear()}`, lx, ly + u * 0.8); x.textAlign = 'left';
   });
   ghost(x, !on(o, 'credits'), () => {
-    const y0 = H - m - u * 6.5, roles = ['DIRECTED BY', 'WRITTEN BY', 'MUSIC BY', 'EDITED BY', 'PRODUCED BY', 'CASTING BY'];
+    const y0 = H - m - u * 6.5;
     x.save(); x.translate(W / 2, y0); x.scale(0.72, 1); x.fillStyle = ink; x.globalAlpha = 0.85; x.textAlign = 'center'; x.textBaseline = 'top'; x.font = `500 ${u * 1.25}px ${SANS}`;
-    x.fillText(`${studio} PICTURES PRESENTS  A ${studio} PRODUCTION  ${cast.join('  ')}`, 0, 0, (W - m * 2) / 0.72);
-    x.fillText(roles.map(rl => `${rl} ${pick(CAST)}`).join('   '), 0, u * 1.6, (W - m * 2) / 0.72); x.restore();
+    x.fillText(`${studio} PICTURES PRESENTS  A ${studio} PRODUCTION  ${cast.join('  ')}`, 0, 0, (W - m * 2) / 0.72); x.fillText(crew, 0, u * 1.6, (W - m * 2) / 0.72); x.restore();
   });
-  ghost(x, !on(o, 'date'), () => { x.font = `700 ${u * 2}px ${SANS}`; x.fillStyle = look === 'horror' ? '#c1121f' : ink; x.textBaseline = 'middle'; spaced(x, rand() < 0.35 ? 'COMING SOON' : `${mon} ${day}`, W / 2, H - m - u * 9, u * 0.6); });
+  ghost(x, !on(o, 'date'), () => { x.font = `700 ${u * 2}px ${SANS}`; x.fillStyle = look === 'horror' ? '#c1121f' : ink; x.textBaseline = 'middle'; spaced(x, soon ? 'COMING SOON' : `${mon} ${day}`, W / 2, H - m - u * 9, u * 0.6); });
   return out;
 }
 

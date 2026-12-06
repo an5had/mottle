@@ -695,7 +695,7 @@ async function recheckVision() {
 async function makeStyle(st, base, maxSide) {
   base.p1024 ||= downscale(base.src, base.w, base.h, 1024);
   base.analysis ||= analysePhoto(base.p1024);
-  const detections = st.key === 'vision' || st.key === 'comic' ? (await visionDetections(base), liveDetections(base)) : null;
+  const detections = ['vision', 'comic', 'cover', 'poster'].includes(st.key) ? (await visionDetections(base), liveDetections(base)) : null;
   if (base !== S.base) return null;
   const L = Math.min(Math.max(base.w, base.h), maxSide), k = L / Math.max(base.w, base.h);
   return renderStyle(st.key, { photo: base.p1024, src: base.src, srcW: base.w, srcH: base.h, W: scaledDimension(base.w, k), H: scaledDimension(base.h, k),
