@@ -84,8 +84,15 @@ function downscale(src, w, h, max) {
   ctx.drawImage(src, 0, 0, c.width, c.height);
   return c;
 }
+// phones keep at most what they can export (exportScale's area cap): a 48 MP photo held at full size takes ~200 MB
+const DECODE_AREA = isIOS ? 12e6 : isMobile ? 16.7e6 : 80e6;
+async function shrinkBitmap(bmp) {
+  const area = bmp.width * bmp.height; if (area <= DECODE_AREA) return bmp;
+  const k = Math.sqrt(DECODE_AREA / area), out = await createImageBitmap(bmp, { resizeWidth: Math.round(bmp.width * k), resizeHeight: Math.round(bmp.height * k), resizeQuality: 'high' });
+  bmp.close(); return out;
+}
 async function decode(file) {
-  try { const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); return { src: bmp, w: bmp.width, h: bmp.height }; }
+  try { const bmp = await shrinkBitmap(await createImageBitmap(file, { imageOrientation: 'from-image' })); return { src: bmp, w: bmp.width, h: bmp.height }; }
   catch {
     const url = URL.createObjectURL(file);
     try {
@@ -695,7 +702,13 @@ async function recheckVision() {
 async function makeStyle(st, base, maxSide) {
   base.p1024 ||= downscale(base.src, base.w, base.h, 1024);
   base.analysis ||= analysePhoto(base.p1024);
-  const detections = ['vision', 'comic', 'cover', 'poster'].includes(st.key) ? (await visionDetections(base), liveDetections(base)) : null;
+  let detections = null;
+  if (st.key === 'vision') { await visionDetections(base); detections = liveDetections(base); }
+  else if (['comic', 'cover', 'poster'].includes(st.key)) {
+    // the detector (5 MB, its own GPU context) only runs for these on a computer, and never holds the style up
+    if (base.detections) detections = liveDetections(base);
+    else if (!isMobile && !base.detectionTask && !base.detectionFailed) visionDetections(base).then(() => { if (S.base === base && S.styles[st.key]) rebuildStyle(st.key, 0); });
+  }
   if (base !== S.base) return null;
   const L = Math.min(Math.max(base.w, base.h), maxSide), k = L / Math.max(base.w, base.h);
   return renderStyle(st.key, { photo: base.p1024, src: base.src, srcW: base.w, srcH: base.h, W: scaledDimension(base.w, k), H: scaledDimension(base.h, k),
@@ -722,7 +735,7 @@ async function buildStyle(key) {
   tiles.forEach(t => t.classList.add('loading'));
   await new Promise(r => setTimeout(r, 30));            // let the loading state paint
   try {
-    const c = await makeStyle(st, base, isMobile ? 2560 : 3600);
+    const c = await makeStyle(st, base, isMobile ? 2048 : 3600);
     if (!c || tok !== st.tok || gen !== styleTok || S.styles[key] !== st || S.base !== base) return;
     st.canvas = c; composeStyles();
   } catch (e) { console.warn(e); toast('Couldn’t build this style. Try again.'); }

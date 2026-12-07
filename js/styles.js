@@ -142,6 +142,8 @@ function rng(seed) {
 }
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
 const ctx2d = c => c.getContext('2d', { willReadFrequently: true });
+const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;   // phones get smaller working sizes: the pixel loops are what freeze them
+const WORK = PHONE ? 900 : 1400;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const MONO = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
@@ -654,7 +656,7 @@ function inkFrom(A, rand) {
   return INKS[(rand() * INKS.length) | 0];
 }
 function blotch({ photo, W, H, rand, A, thumb, o }) {
-  const k = Math.min(1, (thumb ? 256 : 1100) / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k), n = w * h, S = Math.min(w, h);
+  const k = Math.min(1, (thumb ? 256 : PHONE ? 720 : 1100) / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k), n = w * h, S = Math.min(w, h);
   const amt = o.amount / 100, bleed = o.bleed / 100;
   const m = canvas(w, h), mx = m.getContext('2d');
   mx.fillStyle = '#000'; mx.fillRect(0, 0, w, h); mx.fillStyle = '#fff'; mx.strokeStyle = '#fff'; mx.lineCap = 'round';
@@ -1142,7 +1144,7 @@ const DITHER = { mono: [[18, 18, 18], [238, 234, 222]], pocket: [[15, 56, 15], [
   amber: [[22, 10, 0], [120, 58, 0], [255, 176, 0]], cga: [[10, 10, 20], [255, 60, 170], [60, 230, 255], [250, 250, 250]] };
 function retro({ src, srcW, srcH, W, H, rand, thumb, o, A }) {
   const type = o.type || 'vhs', amt = o.amount / 100, sw = srcW || src.width, sh = srcH || src.height;
-  const lim = type === 'dither' ? (thumb ? 140 : Math.round(900 - (o.size ?? 45) / 100 * 740)) : type === 'digicam' || type === 'vhs' ? (thumb ? 200 : 760) : type === 'comic' ? (thumb ? 256 : 900) : (thumb ? 256 : 1400);
+  const lim = type === 'dither' ? (thumb ? 140 : Math.round(900 - (o.size ?? 45) / 100 * 740)) : type === 'digicam' || type === 'vhs' ? (thumb ? 200 : 760) : type === 'comic' ? (thumb ? 256 : 900) : (thumb ? 256 : WORK);
   const k = Math.min(1, lim / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
   const wc = canvas(w, h), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high'; wx.drawImage(src, 0, 0, sw, sh, 0, 0, w, h);
   const img = wx.getImageData(0, 0, w, h), d = img.data, s = new Uint8ClampedArray(d);
@@ -1322,7 +1324,7 @@ function shard(x, cx, cy, R, n, rand, fill) {  // a spiky chrome burst of long t
 }
 function cyber({ src, srcW, srcH, W, H, rand, thumb, o, A, name }) {
   const look = o.look || 'interface', T = CYBER_TINT[o.tint] || CYBER_TINT.ice, sw = srcW || src.width, sh = srcH || src.height, glowAmt = o.glow / 100;
-  const k = Math.min(1, (thumb ? 256 : 1400) / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
+  const k = Math.min(1, (thumb ? 256 : WORK) / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
   const wc = canvas(w, h), wx = ctx2d(wc); wx.imageSmoothingQuality = 'high'; wx.drawImage(src, 0, 0, sw, sh, 0, 0, w, h);
   const img = wx.getImageData(0, 0, w, h), d = img.data, s = new Uint8ClampedArray(d);
   const split = on(o, 'aberr') ? Math.max(1, Math.round(w * (look === 'blur' ? 0.008 : 0.0025))) : 0, cl = v => v < 0 ? 0 : v >= w ? w - 1 : v;
@@ -1667,7 +1669,7 @@ function frame({ W, H, rand, o }) {
 
 // ---------------- 8. Pop-culture: Vaporwave, Magazine, Movie poster, Retro desktop ----------------
 function graded({ src, srcW, srcH, W, H, thumb }, fn) {   // the photo, recoloured pixel by pixel, at output size
-  const sw = srcW || src.width, sh = srcH || src.height, k = Math.min(1, (thumb ? 256 : 1400) / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
+  const sw = srcW || src.width, sh = srcH || src.height, k = Math.min(1, (thumb ? 256 : WORK) / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
   const c = canvas(w, h), cx = ctx2d(c); cx.imageSmoothingQuality = 'high'; cx.drawImage(src, 0, 0, sw, sh, 0, 0, w, h);
   const img = cx.getImageData(0, 0, w, h), d = img.data, px = [0, 0, 0];
   for (let i = 0, n = 0; i < d.length; i += 4, n++) {

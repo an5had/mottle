@@ -54,7 +54,8 @@ export async function detectObjects(canvas, recheck = false) {
     tile.width = W; tile.height = H; ctx.setTransform(-1, 0, 0, 1, W, 0); ctx.drawImage(canvas, 0, 0); ctx.setTransform(1, 0, 0, 1, 0, 0);
     add(await m.detect(tile, 20, 0.25), 0, 0, 1, true); await breathe();
   }
-  const grids = recheck ? [[0.6, [0, 0.4]], [0.5, [0, 0.25, 0.5]]] : [[0.6, [0, 0.4]]];
+  const phone = matchMedia('(pointer: coarse)').matches;
+  const grids = recheck ? [[0.6, [0, 0.4]], [0.5, [0, 0.25, 0.5]]] : phone ? [] : [[0.6, [0, 0.4]]];
   for (const [f, offsets] of grids) {
     const tw = Math.max(1, Math.round(W * f)), th = Math.max(1, Math.round(H * f));
     tile.width = tw; tile.height = th;
