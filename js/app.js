@@ -2237,8 +2237,8 @@ $$('input[type=range]').forEach(setRangeFill);
 loadLibrary().then(() => {
   buildPresetGrid(); buildCredits(); loadPrintSources();
   if (LIBRARY?.demo) { const i = new Image(); i.onload = () => { if (!S.base) drawStyleThumbs(i, i.naturalWidth, i.naturalHeight); }; i.src = LIBRARY.demo.file; }
-  if (LIBRARY?.demo) $('#btnDemo').hidden = false;
-});
+  $('#btnDemo').hidden = !LIBRARY?.demo;
+}, () => { $('#btnDemo').hidden = true; });
 
 const isDev = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !location.search.includes('sw=1');
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
